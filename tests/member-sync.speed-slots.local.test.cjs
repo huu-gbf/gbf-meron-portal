@@ -9,6 +9,54 @@ const defaults = () => Object.fromEntries(sync.SPEED_SLOT_IDS.map((id, i) => [id
   name: '設定' + (i + 1), hellTimesSec: {90: 10, 95: 20, 100: 45, 150: 70, 200: 90, 250: 240}, intervalSec: 3
 }]));
 const receipt = slots => Object.fromEntries(Object.entries(slots).map(([id, slot]) => [id, {...slot, revision: 1}]));
+
+test('the local review button follows protected data and its confirmed profile across reloads', async () => {
+  const scope = mockStore();
+  const oldTimes = 'gbf_unf_speed_calc_times';
+  scope.localStorage.setItem(oldTimes, '{"200":123}');
+  let state, slots;
+  const load = () => create(defaults(), (values, status) => { slots = values; state = status; }, scope);
+  let app = load();
+  try {
+    await app.initializeLocal();
+    assert.equal(state.canShowLocal, false);
+    const a = mockMember('A', async (_, seed) => receipt(seed));
+    app.connect(a.member);
+    await until(() => state.view === 'A');
+    assert.equal(state.canShowLocal, false);
+    a.receive('slot1', {...defaults().slot1, revision: 2});
+    await until(() => slots.slot1.hellTimesSec[200] === 90);
+    app.pause();
+    app = load();
+    await app.initializeLocal();
+    assert.equal(state.canShowLocal, false, 'a migrated backup stays hidden after later cloud edits');
+    const b = mockMember('B');
+    app.connect(b.member);
+    await until(() => state.view === 'B');
+    assert.equal(state.canShowLocal, true);
+    app.toggleLocal();
+    assert.equal(slots.slot1.hellTimesSec[200], 123);
+    assert.equal(state.canShowLocal, true, 'the return action remains available');
+    app.toggleLocal();
+    assert.equal(state.view, 'B');
+    assert.equal(slots.slot1.hellTimesSec[200], 90);
+    assert.equal(scope.localStorage.getItem(oldTimes), '{"200":123}');
+    assert.deepEqual(b.sent, []);
+  } finally { app.pause(); }
+});
+
+test('default slots alone do not offer a separate local view', async () => {
+  const scope = mockStore();
+  let state;
+  const app = create(defaults(), (_, status) => { state = status; }, scope);
+  try {
+    await app.initializeLocal();
+    assert.equal(state.canShowLocal, false);
+    app.connect(mockMember('clean').member);
+    await until(() => state.view === 'clean');
+    assert.equal(state.canShowLocal, false);
+  } finally { app.pause(); }
+});
 function mockMember(profile, initialize = async () => receipt(defaults())) {
   let receive;
   const sent = [];
@@ -155,6 +203,7 @@ test('B1 provenance survives queue removal, changed old values, restart and prof
     await until(() => status.view === 'founder');
     assert.equal(seed.slot1.hellTimesSec[200], 90);
     assert.equal(status.legacyPending, true);
+    assert.equal(status.canShowLocal, true, 'unaddressed values survive removal of the old queue');
     assert.equal(seed.slot1.hellTimesSec[95], 33);
     assert.equal(seed.slot2.name, '安全');
     scope.localStorage.setItem(raw, '{"intervalSec":8.5}');

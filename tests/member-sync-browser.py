@@ -41,9 +41,14 @@ globalThis.MEMBER_SYNC_LOCAL={apiBase:'/api/member-sync',firebaseConfig:{
 
 
 @app.get("/speed-calculator-folder/speed-calculator.html")
-def calculator():
+def calculator(published_speed: bool = False):
     name = "speed-calculator-folder/speed-calculator.html"
-    if os.environ.get("MEMBER_SYNC_TEST_V1") == "1":
+    if published_speed:
+        html = subprocess.check_output(
+            ["git", "show", f"a42aa3f1f7b21e970bdf4147b79343573814f868:{name}"],
+            cwd=ROOT, encoding="utf-8",
+        )
+    elif os.environ.get("MEMBER_SYNC_TEST_V1") == "1":
         html = subprocess.check_output(
             ["git", "show", f"e5898668ee1bfb775d8fd9d10d4876a6899978a4:{name}"],
             cwd=ROOT, encoding="utf-8",

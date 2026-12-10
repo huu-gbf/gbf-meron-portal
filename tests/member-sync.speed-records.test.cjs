@@ -15,7 +15,7 @@ const rates = (hell,battle,interval) => {
   const clearsPerHour = 3600/totalCycleSec;
   return {totalCycleSec,clearsPerHour,honorPerHour:clearsPerHour*hell.pt};
 };
-const snapshot = now => history.snapshot(history.eventAt(now),now,slots,hells,rates);
+const snapshot = now => history.snapshot(history.eventAt(now),now,slots.slot1,hells,rates);
 const emptyToken = '[0,null,false]';
 
 test('event selection follows the JST start, including later dates and a different browser zone', () => {
@@ -32,22 +32,26 @@ test('event selection follows the JST start, including later dates and a differe
   }
 });
 
-test('one snapshot holds all IDs, names, independent intervals and unrounded numbers', () => {
+test('one snapshot holds slot1 and unrounded numbers without storing either unused setting', () => {
   const record = snapshot(boundary-1000);
   assert.deepEqual(Object.keys(record.slots),history.ids);
   assert.equal(record.schemaVersion,1);
   assert.equal(record.id,'85');
   assert.equal(record.recordedAt,boundary-1000);
-  for (const id of history.ids) {
-    assert.equal(record.slots[id].name,'編成😀');
-    assert.equal(record.slots[id].intervalSec,slots[id].intervalSec);
-    for (const hell of hells) {
-      const battle=slots[id].hellTimesSec[hell.level];
-      const expected=rates(hell,battle,slots[id].intervalSec);
-      assert.deepEqual(record.slots[id].levels[hell.level], battle ? [battle,expected.totalCycleSec,
-        expected.honorPerHour,expected.clearsPerHour] : [0,null,null,null]);
-      assert.equal(record.baseHonor[hell.level],hell.pt);
-    }
+  const slot = record.slots.slot1;
+  assert.equal(slot.name,'編成😀');
+  assert.equal(slot.intervalSec,slots.slot1.intervalSec);
+  for (const hell of hells) {
+    const battle = slots.slot1.hellTimesSec[hell.level];
+    const expected = rates(hell,battle,slot.intervalSec);
+    assert.deepEqual(slot.levels[hell.level], battle ? [battle,expected.totalCycleSec,
+      expected.honorPerHour,expected.clearsPerHour] : [0,null,null,null]);
+    assert.equal(record.baseHonor[hell.level],hell.pt);
+  }
+  for (const id of ['slot2','slot3']) {
+    assert.equal(record.slots[id].name,'未記録');
+    assert.equal(record.slots[id].intervalSec,0);
+    assert.deepEqual(Object.values(record.slots[id].levels),hells.map(() => [0,null,null,null]));
   }
   const frozen = structuredClone(record);
   hells[0].pt = 1;

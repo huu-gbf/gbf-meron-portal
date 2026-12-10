@@ -375,6 +375,47 @@ test('speed records store 18 metrics atomically and reject stale mutations or in
   } finally { await env.cleanup(); }
 });
 
+test('one-setting records preserve v1 reads, concurrent edits and later writes', async () => {
+  const {env, profile, dbs, client} = await fixture();
+  const path = 'memberProfiles/' + profile + '/speedRecords/';
+  const pc = await (await client('pc')).openSpeedRecords();
+  const oldPage = await (await client('phone')).openSpeedRecords();
+  const levels = [90,95,100,150,200,250];
+  const values = row => Object.fromEntries(levels.map(level => [level,row]));
+  const slot = {name:'編成', intervalSec:0, levels:values([60,60,18600000,60])};
+  const unused = {name:'未記録', intervalSec:0, levels:values([0,null,null,null])};
+  const record = (round, other) => ({schemaVersion:1,id:String(round),round,element:'dark',recordedAt:1,
+    baseHonor:values(310000),slots:{slot1:slot,slot2:other,slot3:other}});
+  const edit = (base, record) => ({base,record,id:randomUUID().replaceAll('-','')});
+  let stop;
+  try {
+    await oldPage.commit('84', edit(0,record(84,slot)));
+    const first = edit(0,record(85,unused));
+    const stale = edit(0,record(85,slot));
+    await pc.commit('85',first);
+    const read = new Promise((resolve,reject) => {
+      stop = oldPage.subscribe(records => {
+        if (records['84'] && records['85']) resolve(records);
+      }, reject);
+    });
+    const mixed = await read;
+    assert.deepEqual(mixed['84'].record,record(84,slot));
+    assert.deepEqual(mixed['85'].record,first.record);
+    assert.equal((await oldPage.commit('85',stale)).conflict,true);
+    assert.equal((await oldPage.commit('85',edit(0,null))).conflict,true);
+    assert.equal((await pc.commit('85',first)).latest.revision,1,'response-loss retry is idempotent');
+    await oldPage.commit('85',edit(1,record(85,slot)));
+    assert.equal((await pc.commit('85',first)).conflict,true);
+    const deletion = edit(2,null);
+    assert.equal((await pc.commit('85',deletion)).latest.record,null);
+    assert.equal((await oldPage.commit('85',stale)).conflict,true);
+    assert.equal((await oldPage.commit('86',edit(0,record(86,slot)))).latest.revision,1);
+    assert.equal((await dbs.pc.doc(path+'85-slot2').get()).data().slot,null);
+    const next = edit(3,record(85,unused));
+    assert.equal((await pc.commit('85',next)).latest.revision,4,'explicitly record again after deletion');
+  } finally { stop?.(); await env.cleanup(); }
+});
+
 test('record writes preserve an incomplete server generation and resume only after a complete read', async () => {
   const {env, profile, dbs, client, admin} = await fixture();
   const path = 'memberProfiles/' + profile + '/speedRecords/';

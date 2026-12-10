@@ -12,6 +12,34 @@ const PENDING = 'gbf_portal_history_seen_sync_pending_v1';
 const JOURNAL = 'gbf_portal_history_seen_sync_state_v1';
 const RECORD = 'gbf_portal_history_seen_sync_record_v1:';
 
+test('the one-setting release adds its own unread ID and keeps the previous release read', async () => {
+  const dom = new JSDOM(html, {url:'http://localhost/',runScripts:'outside-only'});
+  const {window} = dom;
+  try {
+    await new Promise(resolve => window.document.addEventListener('DOMContentLoaded', resolve, {once:true}));
+    const prior = '2026/12/11|古戦場 周回効率・時速計算ツールを大幅改善';
+    window.localStorage.setItem(V2,JSON.stringify([prior]));
+    window.eval(source);
+    const entries = window.document.querySelectorAll('#historyTimeline > div');
+    const date = entries[0].querySelector('span.font-mono').textContent.trim();
+    const id = date + '|古戦場 周回効率・時速計算ツールの操作性を改善';
+    const badge = window.document.getElementById('historyNewBadge');
+    assert.match(date,/^\d{4}\/\d{2}\/\d{2}$/);
+    assert.equal(window.getLatestHistoryId(),id);
+    assert.match(entries[0].querySelector('p').textContent,/周回設定を1つに統一/);
+    assert.equal(entries[1].querySelector('span.font-mono').textContent.trim()+'|'
+      +entries[1].querySelector('strong').textContent.trim(),prior);
+    window.updateHistoryNewBadge();
+    assert.equal(badge.classList.contains('hidden'),false);
+    const pending = JSON.parse(window.localStorage.getItem(PENDING) || '[]');
+    assert(!pending.includes(id));
+    window.markHistorySeen();
+    assert.equal(badge.classList.contains('hidden'),true);
+    assert.deepEqual(Array.from(window.historyReadLocalState.snapshot().seenIds).sort(),[id,prior].sort());
+    assert.deepEqual(JSON.parse(window.localStorage.getItem(PENDING)).sort(),[...pending,id].sort());
+  } finally { window.close(); }
+});
+
 function fixture(initial = {}, options = {}) {
   const dom = new JSDOM(html, {url: 'http://localhost/', runScripts: 'outside-only'});
   const {window} = dom;

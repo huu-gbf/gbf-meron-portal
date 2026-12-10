@@ -7,7 +7,8 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 
 const origin = 'http://127.0.0.1:18766';
-const calculator = origin + '/speed-calculator-folder/speed-calculator.html';
+const currentCalculator = origin + '/speed-calculator-folder/speed-calculator.html';
+const calculator = currentCalculator + '?published_speed=true';
 const v2 = 'gbf_unf_speed_calc_v2:';
 const timesKey = 'gbf_unf_speed_calc_times';
 const intervalKey = 'gbf_unf_speed_calc_interval';
@@ -47,7 +48,7 @@ const slotRow = (page, level) => page.locator('#slotComparisonBody tr').nth(leve
 const fastestSlots = row => row.locator('td').evaluateAll(cells => cells.flatMap((cell, index) =>
   cell.classList.contains('slot-fastest') ? [index + 1] : []));
 
-test('three-slot calculator in desktop and mobile browsers with isolated member sync', {timeout: 180000}, async t => {
+test('published three-slot and current one-slot calculators share an isolated profile', {timeout: 240000}, async t => {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8080');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9099');
   const server = spawn('python', ['-B', 'tests/member-sync-release-browser.py'], {stdio: ['ignore','pipe','pipe'], windowsHide: true});
@@ -549,6 +550,119 @@ test('three-slot calculator in desktop and mobile browsers with isolated member 
       await saveRecord(desktop);
       await phoneWind.waitFor();
       assert.equal((await cache(mobile)).confirmed['86'].revision,3);
+    });
+
+    await t.test('one-setting screen retains all six calculations and syncs v1 records with the old phone', async () => {
+      const before = await desktop.evaluate(prefix => {
+        const profile = JSON.parse(localStorage.getItem(prefix + 'membership'));
+        return [1,2,3].map(i => JSON.parse(localStorage.getItem(prefix + 'profile:' + profile + ':slot' + i)));
+      }, v2);
+      await desktop.goto(currentCalculator);
+      await desktop.locator('#speedRecordStatus').getByText('クラウド同期済み').waitFor();
+      assert.equal(await desktop.locator('[role="tablist"], #slotName, #slotComparisonBody').count(),0);
+      assert.equal(await desktop.locator('#comparisonTableBody tr').count(),6);
+      const interval = before[0].intervalSec;
+      for (const [index,level] of levels.entries()) {
+        let time = before[0].hellTimesSec[level];
+        await waitTime(desktop,level,time);
+        await desktop.locator('.hell-card[data-level="' + level + '"]').click();
+        if (time === 0) {
+          assert(await desktop.locator('#btnCopyResult').isDisabled());
+          time = 11;
+          await editTime(desktop,level,time);
+        }
+        const clears = 3600 / (time + interval);
+        for (const [metric,value] of Object.entries({honorHourlyExact:clears*honor[index],meatHourly:clears*materials[index],
+          apHourly:clears*ap[index],halfElixirHourly:clears*ap[index]/75,honorMinuteFormatted:clears*honor[index]/60/10000})) {
+          assert.equal(numeric(await desktop.locator('#' + metric).textContent()),Math.round(value),level+' '+metric);
+        }
+        assert.equal(await desktop.locator('#clearsHourly').textContent(),clears.toFixed(2));
+        assert.equal(await desktop.locator('#clearsPerMin').textContent(),(clears/60).toFixed(2));
+      }
+      await desktop.locator('#legacySettings > summary').click();
+      assert.match(await desktop.locator('#legacySettingsValues').textContent(),/旧設定2.*旧設定3/);
+      await desktop.locator('#legacySettings > summary').click();
+      await desktop.locator('.hell-card[data-level="200"]').click();
+      await input(desktop,200,'seconds').fill('41');
+      assert.equal(await desktop.locator('#inputSeconds').inputValue(),'41');
+      assert(await input(desktop,200,'seconds').evaluate(el=>el===document.activeElement));
+      await desktop.locator('#inputSeconds').fill('42');
+      assert.equal(await input(desktop,200,'seconds').inputValue(),'42');
+      await editTime(desktop,200,102);
+      await tab(mobile,1).click();
+      await waitTime(mobile,200,102);
+
+      await desktop.clock.setFixedTime(new Date(recordAt-1000));
+      await saveRecord(desktop);
+      assert.match(await desktop.locator('#speedRecordQuestion').textContent(),/設定2・3を含む記録全体/);
+      await capture('one-slot-overwrite',desktop.locator('#speedRecordDialog'));
+      await confirm(desktop,'キャンセル').click();
+      const pcDark = savedRecord(desktop,85), phoneDark = savedRecord(mobile,85);
+      await pcDark.locator('.speed-record-header > details > summary').click();
+      await pcDark.locator('.legacy-records > summary').click();
+      await pcDark.locator('.legacy-records').getByText(/旧設定2/).waitFor();
+      if (!await phoneDark.locator('details').evaluate(el=>el.open)) await phoneDark.locator('summary').click();
+      await saveRecord(desktop);
+      await confirm(desktop,'上書き保存').click();
+      await mobile.waitForFunction(() => {
+        const key = 'gbf_unf_speed_records_v1:';
+        const id = JSON.parse(localStorage.getItem(key + 'membership'));
+        const stored = JSON.parse(localStorage.getItem(key + 'profile:' + id));
+        return stored?.confirmed?.['85']?.record?.slots?.slot2?.name === '未記録';
+      });
+      const compatibilityCells = phoneDark.locator('tbody tr').last().locator('td');
+      assert.match(await compatibilityCells.nth(1).textContent(),/^———$/);
+      assert.match(await compatibilityCells.nth(2).textContent(),/^———$/);
+      assert.equal(await savedRecord(mobile,86).count(),1);
+      const after = await desktop.evaluate(prefix => {
+        const profile = JSON.parse(localStorage.getItem(prefix + 'membership'));
+        return [1,2,3].map(i => JSON.parse(localStorage.getItem(prefix + 'profile:' + profile + ':slot' + i)));
+      }, v2);
+      assert.equal(after[0].name,before[0].name);
+      assert.deepEqual(after.slice(1),before.slice(1));
+      await mobile.goto(currentCalculator);
+      await waitTime(mobile,200,102);
+      for (const [label,page] of [['1440',desktop],['390',mobile]]) {
+        const entry = savedRecord(page,85);
+        const detail = entry.locator('.speed-record-header > details');
+        if (!await detail.evaluate(el=>el.open)) await detail.locator(':scope > summary').click();
+        const legacy = entry.locator('.legacy-records');
+        assert.equal(await legacy.count(),0,'new single-setting history has no legacy disclosure');
+        const table = detail.locator(':scope > table');
+        await table.locator('tbody tr').nth(5).waitFor();
+        assert.deepEqual(await table.locator('th[scope="col"]').allTextContents(),['難易度','討伐時間','貢献度時速','周回数/h']);
+        assert.equal(await table.locator('tbody tr').count(),6);
+        assert.equal(await table.locator('.slot-fastest').count(),0);
+        assert(await table.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+        await capture('one-slot-history-'+label,page.locator('.speed-records'));
+        await capture('one-slot-calculator-'+label,page.locator('.app-container'));
+      }
+    });
+
+    await t.test('same-browser old confirmation cannot overwrite a newer local record', async () => {
+      const oldPage = await local.context().newPage();
+      await oldPage.clock.setFixedTime(new Date(recordAt-1000));
+      await oldPage.goto(calculator);
+      await saveRecord(oldPage);
+      await oldPage.locator('#speedRecordDialog').waitFor();
+      await local.clock.setFixedTime(new Date(recordAt-1000));
+      await local.goto(currentCalculator);
+      await local.locator('#comparisonTableBody tr').last().waitFor();
+      assert.equal(await local.locator('#slotStorageSwitch').isVisible(),false);
+      await local.locator('#legacySettings > summary').click();
+      assert.match(await local.locator('#legacySettingsValues').textContent(),/同名編成😀/);
+      await saveRecord(local);
+      await confirm(local,'上書き保存').click();
+      const stored = () => local.evaluate(() => JSON.parse(localStorage.getItem('gbf_unf_speed_records_v1:local')).records['85']);
+      for (let attempt=0; (await stored()).record.slots.slot2.name!=='未記録'; attempt++) {
+        if (attempt>=20) throw Error('Local one-setting history not saved');
+        await wait(100);
+      }
+      const newEntry = await stored();
+      await confirm(oldPage,'上書き保存').click();
+      await oldPage.locator('#speedRecordStatus').getByText(/記録が変わりました/).waitFor();
+      assert.deepEqual(await stored(),newEntry);
+      await oldPage.close();
     });
 
     assert.deepEqual(pageErrors, []);

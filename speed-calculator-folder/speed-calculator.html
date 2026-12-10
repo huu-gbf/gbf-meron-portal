@@ -234,6 +234,7 @@ body {
   margin: 0 auto;
 }
 
+.record-guide { margin-top: .55rem; line-height: 1.65; }
 /* Main Grid: Left inputs, Right results */
 .main-layout {
   display: grid;
@@ -1076,7 +1077,6 @@ input[type=number] {
 .btn-copy:disabled { opacity: 0.55; cursor: default; }
 
 .slot-controls { margin-bottom: 16px; }
-.slot-tab-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .slot-tab {
   min-height: 44px;
   padding: 8px;
@@ -1088,25 +1088,6 @@ input[type=number] {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.slot-tab[aria-selected="true"] {
-  border-color: var(--gold-primary);
-  background: rgba(245, 200, 66, 0.08);
-  color: var(--gold-light);
-  font-weight: 700;
-}
-.slot-name-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; }
-.slot-name-row label { color: var(--text-muted); font-size: 0.85rem; }
-#slotName {
-  width: min(100%, 24rem);
-  min-height: 38px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 8px;
-  padding: 6px 10px;
-  background: rgba(15, 23, 42, 0.9);
-  color: inherit;
-  font: inherit;
-}
-#slotName[aria-invalid="true"] { border-color: #fda4af; }
 .slot-storage-status { margin-top: 8px; }
 #slotStorageSwitch { margin-top: 8px; }
 .slot-comparison { table-layout: fixed; }
@@ -1114,13 +1095,6 @@ input[type=number] {
 .slot-comparison th { white-space: normal; }
 .slot-comparison tr > :first-child { width: 20%; }
 .slot-comparison td { color: var(--gold-light); font-family: var(--font-numbers); font-weight: 700; }
-.slot-comparison td.slot-fastest {
-  background: rgba(245, 200, 66, 0.22);
-  box-shadow: inset 0 0 0 1px rgba(245, 200, 66, 0.7);
-  color: #fff2ba;
-  font-weight: 900;
-}
-
 @media (max-width: 600px) {
   .app-container { padding-inline: 12px; }
   .glass-card { padding: 16px; }
@@ -1131,7 +1105,6 @@ input[type=number] {
   .metric-box { padding: 10px; gap: 6px; }
   .chip, .table-time-input { min-height: 32px; }
   .slot-comparison :is(th, td) { padding: 9px 4px; font-size: 0.75rem; }
-  #slotName { font-size: 16px; }
 }
 
 .speed-records { margin-top: 12px; }
@@ -1149,9 +1122,13 @@ input[type=number] {
 }
 .speed-record-header { position: relative; }
 .speed-record-header > button { position: absolute; top: 0; right: 0; }
-.speed-record-header summary { min-height: 44px; cursor: pointer; padding: 6px 70px 6px 4px; }
+.speed-record-header > details > summary { min-height: 44px; cursor: pointer; padding: 6px 70px 6px 4px; }
 .speed-record-header time { display: block; color: var(--text-muted); font-size: .8rem; }
 .speed-record-entry .speed-record-table { margin-top: 6px; }
+.speed-record-entry .section-desc { margin-block: 6px; }
+.legacy-settings, .legacy-records { margin-top: 8px; }
+.legacy-settings summary, .legacy-records > summary { cursor: pointer; }
+.legacy-settings p { overflow-wrap: anywhere; }
 .speed-record-table td span, .speed-record-table th small { display: block; }
 .speed-record-table .record-time { color: #f1f5f9; }
 .speed-record-table .record-clears { color: #7dd3fc; }
@@ -1199,6 +1176,7 @@ input[type=number] {
     <header class="app-header">
       <h1 class="app-title">古戦場 周回効率・時速計算ツール</h1>
       <p class="app-subtitle">HELL難易度と討伐秒数から、貢献度時速・周回数・消費素材・目標達成時間をリアルタイム算出</p>
+      <p class="app-subtitle record-guide">各難易度の討伐時間から周回効率を計算できます。古戦場ごとの周回効率をまとめて記録し、過去の討伐時間・貢献度時速・周回数を確認できます。</p>
     </header>
     <aside class="member-sync member-sync-summary" data-member-sync data-member-sync-status-only aria-label="端末同期">
       <p>端末同期：<span data-sync="status" role="status">未設定</span><span id="slotSyncUnavailable" role="status" hidden>周回設定の同期停止中</span> <span data-sync="notice" role="status"></span></p>
@@ -1206,22 +1184,15 @@ input[type=number] {
       <p data-sync="message" role="status" aria-live="polite"></p>
     </aside>
 
-    <section class="glass-card slot-controls" aria-label="周回設定">
-      <div class="slot-tab-list" role="tablist" aria-label="周回設定の切り替え">
-        <button class="slot-tab" id="tab-slot1" type="button" role="tab" aria-controls="slotPanel" aria-selected="true" data-slot="slot1">設定1</button>
-        <button class="slot-tab" id="tab-slot2" type="button" role="tab" aria-controls="slotPanel" aria-selected="false" tabindex="-1" data-slot="slot2">設定2</button>
-        <button class="slot-tab" id="tab-slot3" type="button" role="tab" aria-controls="slotPanel" aria-selected="false" tabindex="-1" data-slot="slot3">設定3</button>
-      </div>
-      <div class="slot-name-row">
-        <label for="slotName">設定名</label>
-        <input id="slotName" type="text" value="設定1" autocomplete="off" aria-describedby="slotNameError">
-        <span id="slotNameError" class="input-error" role="status" hidden></span>
-      </div>
+    <section id="protectedSettings" class="glass-card slot-controls" aria-label="保護された周回設定" hidden>
       <p id="slotStorageStatus" class="section-desc slot-storage-status" role="status" hidden></p>
       <button id="slotStorageSwitch" class="slot-tab" type="button" hidden></button>
+      <details id="legacySettings" class="legacy-settings" hidden>
+        <summary>以前の設定2・3を確認</summary>
+        <div id="legacySettingsValues"></div>
+      </details>
     </section>
 
-    <div id="slotPanel" role="tabpanel" aria-labelledby="tab-slot1">
     <!-- Main Grid -->
     <main class="main-layout">
       <!-- Left Column: Input Settings -->
@@ -1477,7 +1448,6 @@ input[type=number] {
         </div>
       </section>
     </main>
-    </div>
 
     <!-- Bottom Section: Comparison Matrix Across All HELLs -->
     <section class="glass-card comparison-section">
@@ -1509,24 +1479,9 @@ input[type=number] {
       </div>
     </section>
 
-    <section class="glass-card comparison-section" aria-labelledby="slotComparisonTitle">
-      <div class="panel-header">
-        <div class="panel-icon" aria-hidden="true">⚖️</div>
-        <div>
-          <h2 id="slotComparisonTitle">3設定の貢献度時速比較</h2>
-          <p class="section-desc" id="slotComparisonDescription">各設定の討伐時間と硬直時間から計算したシミュレーション（pt/h）です。</p>
-        </div>
-      </div>
-      <table class="comparison-table slot-comparison" aria-labelledby="slotComparisonTitle" aria-describedby="slotComparisonDescription">
-        <thead><tr id="slotComparisonHead"><th scope="col">難易度</th></tr></thead>
-        <tbody id="slotComparisonBody"></tbody>
-      </table>
-    </section>
-
-
     <section class="glass-card speed-records" aria-labelledby="speedRecordTitle">
       <div class="speed-record-actions">
-        <button id="saveSpeedRecord" class="slot-tab" type="button" disabled>3設定の周回効率をまとめて記録</button>
+        <button id="saveSpeedRecord" class="slot-tab" type="button" disabled>周回効率を記録</button>
         <p id="speedRecordTarget" class="section-desc"></p>
       </div>
       <p id="speedRecordStatus" class="section-desc" role="status"></p>
@@ -1585,7 +1540,7 @@ input[type=number] {
     const ids = Object.keys(defaults);
     const fields = ['name', 'intervalSec', ...Object.keys(defaults.slot1.hellTimesSec).map(level => 'hellTimesSec.' + level)];
     const volatile = new Map();
-    let activeProfile = null, showLocal = false, initialized = false, unavailable = false, localCopy = false, storageFailed = false;
+    let activeProfile = null, showLocal = false, initialized = false, unavailable = false, localFields = [], storageFailed = false;
     let suspended = false;
     let client, session, unsubscribe, generation = 0, temporaryId = 0, starting, timer;
 
@@ -1688,14 +1643,35 @@ input[type=number] {
       }
       return imported;
     }
+    // Only values originating on this device need a local review action.
+    function readLocalFields() {
+      return ids.flatMap(id => {
+        const slot = standalone(id);
+        return fields.flatMap(field => {
+          const value = getField(slot, field);
+          return value !== getField(defaults[id], field) || read(localBase + ':' + id + ':' + field) !== null
+            ? [{id, field, value}] : [];
+        });
+      });
+    }
     function render() {
       const imported = unresolved(), legacy = legacyValues();
       const legacyPending = Object.keys(imported).length > 0 || Object.keys(legacy).length > 0;
       const conflicts = activeProfile && !showLocal ? ids.flatMap(id => pending(activeProfile, id)
         .filter(entry => entry.conflict).map(entry => ({slot: id, field: entry.field, value: entry.value}))) : [];
-      onChange(allSlots(visible), {showLocal, legacyPending, imported, legacy, conflicts, unavailable,
+      const confirmed = activeProfile && read(profileBase(activeProfile) + ':confirmedLocal');
+      const needsReview = localFields.length > 0 && JSON.stringify(localFields) !== JSON.stringify(confirmed);
+      const settings = allSlots(visible);
+      const legacySlots = ids.slice(1).filter(id => {
+        if (activeProfile && !showLocal) {
+          return (cached(activeProfile, id)?.revision > 1) || pending(activeProfile, id).length > 0
+            || fields.some(field => getField(settings[id], field) !== getField(defaults[id], field));
+        }
+        return localFields.some(entry => entry.id === id);
+      });
+      onChange(settings, {showLocal, legacyPending, imported, legacy, conflicts, unavailable, legacySlots,
         storageFailed, syncWaiting: !!client && !session, view: showLocal ? null : activeProfile,
-        canShowLocal: !!activeProfile && (legacyPending || localCopy || showLocal)});
+        canShowLocal: !!activeProfile && (legacyPending || needsReview || showLocal)});
     }
     function initializeLocal() {
       return lock('migration', () => {
@@ -1723,8 +1699,7 @@ input[type=number] {
           write(localBase, {schemaVersion: 2, slots, unresolved: imported});
         }
         initialized = true;
-        localCopy = keys(localBase + ':').length > 0
-          || fields.some(field => getField(standalone('slot1'), field) !== getField(defaults.slot1, field));
+        localFields = readLocalFields();
         const savedProfile = read(bindingKey);
         if (validProfileId(savedProfile) && ids.every(id => cached(savedProfile, id))) activeProfile = savedProfile;
         render();
@@ -1736,7 +1711,7 @@ input[type=number] {
           && !(activeProfile && !showLocal && pending(activeProfile, id).some(entry => entry.field === field && entry.conflict)))) return;
       if (!activeProfile || showLocal) {
         write(localBase + ':' + id + ':' + field, value);
-        localCopy = true;
+        localFields = readLocalFields();
       } else {
         const base = pendingPrefix(activeProfile, id);
         const older = keys(base + field + ':');
@@ -1855,6 +1830,13 @@ input[type=number] {
               if (epoch === generation) for (const id of ids) remember(profile, id, settings[id]);
             });
             if (epoch !== generation) return;
+            localFields = readLocalFields();
+            // Keep the proof per profile even if a later cloud edit changes its settings.
+            if ((!owner || owner === profile) && localFields.length
+                && localFields.every(({id, field, value}) => getField(settings[id], field) === value)) {
+              const proofKey = profileBase(profile) + ':confirmedLocal';
+              if (JSON.stringify(read(proofKey)) !== JSON.stringify(localFields)) write(proofKey, localFields);
+            }
             if (!owner) write(firstProfileKey, profile);
             write(bindingKey, profile);
             if (activeProfile !== profile) showLocal = false;
@@ -1901,7 +1883,7 @@ input[type=number] {
       pause() { suspended = true; resetSession(); },
       resume() { suspended = false; if (session) schedule(0); else start(); },
       storageChanged(key) {
-        if (key?.startsWith(localBase + ':')) localCopy = true;
+        if (!key || key.startsWith(localBase)) localFields = readLocalFields();
         if (!key || key === oldPendingKey || key.startsWith(localBase) || (activeProfile && key.startsWith(profileBase(activeProfile) + ':'))) {
           render();
           if (activeProfile && key?.startsWith(profileBase(activeProfile) + ':pending:')) schedule(800);
@@ -1931,17 +1913,19 @@ globalThis.SpeedRecordHistory = (() => {
     return events.findLast(event => !event.startsAt || Date.parse(event.startsAt) <= now);
   }
   const eventLabel = ({round, element}) => '第' + round + '回・' + elements[element] + '有利';
-  function snapshot(event, now, slots, hells, hourlyRates) {
-    const columns = Object.fromEntries(ids.map(id => {
-      const {name, intervalSec, hellTimesSec} = slots[id];
-      const levels = Object.fromEntries(hells.map(hell => {
-        const battle = hellTimesSec[hell.level];
-        const rates = Number.isInteger(battle) && battle > 0 ? hourlyRates(hell, battle, intervalSec) : null;
-        const values = rates && [rates.totalCycleSec, rates.honorPerHour, rates.clearsPerHour];
-        return [hell.level, [battle, ...(values?.every(Number.isFinite) ? values : [null, null, null])]];
-      }));
-      return [id, {name, intervalSec, levels}];
+  function snapshot(event, now, slot, hells, hourlyRates) {
+    const {name, intervalSec, hellTimesSec} = slot;
+    const levels = Object.fromEntries(hells.map(hell => {
+      const battle = hellTimesSec[hell.level];
+      const rates = Number.isInteger(battle) && battle > 0 ? hourlyRates(hell, battle, intervalSec) : null;
+      const values = rates && [rates.totalCycleSec, rates.honorPerHour, rates.clearsPerHour];
+      return [hell.level, [battle, ...(values?.every(Number.isFinite) ? values : [null, null, null])]];
     }));
+    // All v1 readers expect three slot objects in one generation. The auxiliary
+    // slots contain only values already supported for an unrecorded difficulty.
+    const unrecorded = () => ({name: '未記録', intervalSec: 0,
+      levels: Object.fromEntries(hells.map(({level}) => [level, [0, null, null, null]]))});
+    const columns = {slot1: {name, intervalSec, levels}, slot2: unrecorded(), slot3: unrecorded()};
     const baseHonor = Object.fromEntries(hells.map(({level, pt}) => [level, pt]));
     return {schemaVersion: 1, id: String(event.round), round: event.round, element: event.element,
       recordedAt: now, baseHonor, slots: columns};
@@ -2243,15 +2227,12 @@ const elements = {
 const invalidTimeDrafts = new Map();
 const validBattleTime = value => Number.isInteger(value) && value >= 1 && value <= 3599;
 const materialName = hell => hell.level === 250 ? 'マリシャスクランプ' : '肉';
-const slotTabs = [...document.querySelectorAll('[data-slot]')];
-const slotName = document.getElementById('slotName');
-const slotNameError = document.getElementById('slotNameError');
 const storageStatus = document.getElementById('slotStorageStatus');
 const storageSwitch = document.getElementById('slotStorageSwitch');
-const slotHeadings = new Map();
-const slotCells = new Map();
+const legacySettings = document.getElementById('legacySettings');
+const legacySettingsValues = document.getElementById('legacySettingsValues');
 let recordHasDetachedValues = false;
-let selectedSlot = 'slot1', slots, slotStorage, slotView, memberConnection;
+let slots, slotStorage, slotView, memberConnection;
 
 window.addEventListener('member-sync-connection', event => {
   memberConnection = event.detail.ready ? event.detail.client : undefined;
@@ -2267,65 +2248,9 @@ function connectSlotSync() {
   slotStorage.connect(supported ? memberConnection : undefined, !supported);
 }
 
-function buildSlotComparison() {
-  const head = document.getElementById('slotComparisonHead');
-  for (const {dataset: {slot: id}} of slotTabs) {
-    const heading = document.createElement('th');
-    heading.scope = 'col';
-    head.append(heading);
-    slotHeadings.set(id, heading);
-  }
-  const body = document.getElementById('slotComparisonBody');
-  for (const hell of Object.values(HELL_DATA)) {
-    const row = body.insertRow();
-    const heading = document.createElement('th');
-    heading.scope = 'row';
-    heading.textContent = hell.name;
-    row.append(heading);
-    slotCells.set(hell.level, slotTabs.map(() => row.insertCell()));
-  }
-}
-
-function renderSlotComparison() {
-  for (const {dataset: {slot: id}} of slotTabs) slotHeadings.get(id).textContent = slots[id].name;
-  for (const hell of Object.values(HELL_DATA)) {
-    const rates = slotTabs.map(({dataset: {slot: id}}) => {
-      const {hellTimesSec, intervalSec} = slots[id];
-      const battleSec = hellTimesSec[hell.level];
-      const valid = validBattleTime(battleSec) && (id !== selectedSlot || !invalidTimeDrafts.has(hell.level));
-      return valid ? hourlyRates(hell, battleSec, intervalSec).honorPerHour : null;
-    });
-    const fastest = Math.max(...rates.filter(rate => rate !== null));
-    slotCells.get(hell.level).forEach((cell, index) => {
-      const honorPerHour = rates[index];
-      cell.classList.toggle('slot-fastest', honorPerHour !== null && honorPerHour === fastest);
-      if (honorPerHour === null) {
-        cell.textContent = '—';
-        cell.removeAttribute('title');
-        return;
-      }
-      const {num, unit} = formatHonorJapanese(honorPerHour);
-      cell.textContent = num + unit;
-      cell.title = Math.round(honorPerHour).toLocaleString() + ' pt/h';
-    });
-  }
-}
-
 function showSlot(force = false) {
-  const slot = slots[selectedSlot];
+  const slot = slots.slot1;
   const active = document.activeElement;
-  slotTabs.forEach(tab => {
-    const selected = tab.dataset.slot === selectedSlot;
-    tab.textContent = slots[tab.dataset.slot].name;
-    tab.setAttribute('aria-selected', String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-  });
-  document.getElementById('slotPanel').setAttribute('aria-labelledby', 'tab-' + selectedSlot);
-  if (force || active !== slotName) {
-    slotName.value = slot.name;
-    showNameValidation(true);
-  }
-
   const changedLevels = new Set();
   for (const {level} of Object.values(HELL_DATA)) {
     if (slot.hellTimesSec[level] === state.comparisonTimes[level]) continue;
@@ -2366,34 +2291,31 @@ function receiveSlots(settings, status) {
   if (status.legacyPending && !status.view) {
     for (const [field, value] of Object.entries(status.imported)) messages.push('設定1・移行時の値：' + format(field, value) + '。');
     for (const [field, value] of Object.entries(status.legacy)) messages.push('旧版の保留値：' + format(field, value) + '。');
-    messages.push('反映する場合は、同期先の設定枠を確認して手入力してください。');
+    messages.push('反映する場合は、同期先の設定を確認して手入力してください。');
   }
   for (const {slot, field, value} of status.conflicts) {
     messages.push('同期先で更新がありました。' + slot.replace('slot', '枠') + '（' + slots[slot].name
       + '）の未送信値：' + format(field, value) + '。反映するには同期先を確認して再入力してください。');
   }
+  const legacyRows = status.legacySlots.map(id => {
+    const {name, intervalSec, hellTimesSec} = slots[id];
+    const row = document.createElement('p');
+    const times = Object.values(HELL_DATA).map(({level, name}) => name + ' ' + (hellTimesSec[level] || '—') + '秒');
+    row.textContent = '旧設定' + id.slice(-1) + '「' + name + '」・硬直 ' + intervalSec.toFixed(1) + '秒。' + times.join('、');
+    return row;
+  });
+  legacySettings.hidden = !legacyRows.length;
+  legacySettingsValues.replaceChildren(...legacyRows);
+  document.getElementById('protectedSettings').hidden = !messages.length && !status.canShowLocal && !legacyRows.length;
   storageStatus.textContent = messages.join(' ');
   storageStatus.hidden = !messages.length;
   storageSwitch.hidden = !status.canShowLocal;
-  storageSwitch.textContent = status.showLocal ? '同期する設定を表示' : '端末内の設定を表示';
-}
-
-function selectSlot(id) {
-  if (id === selectedSlot) return;
-  selectedSlot = id;
-  invalidTimeDrafts.clear();
-  showSlot(true);
-}
-
-function showNameValidation(valid) {
-  slotName.setAttribute('aria-invalid', String(!valid));
-  slotNameError.hidden = valid;
-  if (!valid) slotNameError.textContent = '設定名は1〜' + SpeedSlotLocal.nameLimit + '文字で入力してください。';
+  storageSwitch.textContent = status.showLocal ? '同期する設定を表示'
+    : status.legacyPending ? '旧版の未送信データを確認' : '端末に残っている設定を確認';
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  buildSlotComparison();
-  const defaults = Object.fromEntries(slotTabs.map((tab, index) => [tab.dataset.slot, {
+  const defaults = Object.fromEntries(SpeedRecordHistory.ids.map((id, index) => [id, {
     name: '設定' + (index + 1), intervalSec: 3,
     hellTimesSec: Object.fromEntries(Object.values(HELL_DATA).map(hell => [hell.level, hell.defaultSec]))
   }]));
@@ -2406,7 +2328,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 // History keeps its own local storage and connection lifecycle.
 document.addEventListener('DOMContentLoaded', () => {
-  const {ids, eventAt, eventLabel, snapshot, create} = SpeedRecordHistory;
+  const {eventAt, eventLabel, snapshot, create} = SpeedRecordHistory;
   const byId = id => document.getElementById(id);
   const list = byId('speedRecordList');
   const dialog = byId('speedRecordDialog');
@@ -2430,18 +2352,14 @@ document.addEventListener('DOMContentLoaded', () => {
     return node;
   };
 
-  function table(record) {
+  function table(record, id) {
+    const slot = record.slots[id];
     const node = element('table', undefined, 'comparison-table slot-comparison speed-record-table');
     node.setAttribute('aria-label', eventLabel(record) + 'の周回効率');
     const labels = node.createTHead().insertRow();
-    const difficulty = element('th', '難易度');
-    difficulty.scope = 'col';
-    labels.append(difficulty);
-    for (const id of ids) {
-      const slot = record.slots[id];
-      const th = element('th', slot.name);
+    for (const label of ['難易度', '討伐時間', '貢献度時速', '周回数/h']) {
+      const th = element('th', label);
       th.scope = 'col';
-      th.append(element('small', '硬直 ' + slot.intervalSec.toFixed(1) + '秒'));
       labels.append(th);
     }
     const body = node.createTBody();
@@ -2450,19 +2368,44 @@ document.addEventListener('DOMContentLoaded', () => {
       const heading = element('th', name);
       heading.scope = 'row';
       row.append(heading);
-      const values = ids.map(id => record.slots[id].levels[level]);
-      const best = Math.max(...values.map(value => value[2]).filter(Number.isFinite));
-      for (const [battle, , honor, clears] of values) {
-        const cell = row.insertCell();
-        const valid = Number.isFinite(honor);
-        const display = valid ? formatHonorJapanese(honor) : null;
-        cell.classList.toggle('slot-fastest', valid && honor === best);
-        cell.append(element('span', valid ? display.num + display.unit + '/h' : '—'),
-          element('span', valid ? Math.floor(battle / 60) + '分' + (battle % 60) + '秒' : '—', 'record-time'),
-          element('span', valid ? clears.toFixed(1) + '周/h' : '—', 'record-clears'));
-      }
+      const [battle, , honor, clears] = slot.levels[level];
+      const valid = Number.isFinite(honor);
+      const display = valid ? formatHonorJapanese(honor) : null;
+      row.insertCell().append(element('span', valid ? Math.floor(battle / 60) + '分' + (battle % 60) + '秒' : '—', 'record-time'));
+      row.insertCell().textContent = valid ? display.num + display.unit + '/h' : '—';
+      row.insertCell().append(element('span', valid ? clears.toFixed(1) : '—', 'record-clears'));
     }
     return node;
+  }
+
+  function renderRecord(detail, record, showLegacy) {
+    detail.append(element('p', '硬直時間 ' + record.slots.slot1.intervalSec.toFixed(1) + '秒', 'section-desc'),
+      table(record, 'slot1'));
+    const legacyIds = ['slot2', 'slot3'].filter(id => {
+      const {name, intervalSec, levels} = record.slots[id];
+      // Match the complete v1 placeholder so a saved name or a zero time
+      // on its own never makes a previous setting disappear.
+      return name !== '未記録' || intervalSec !== 0 || Object.keys(levels).length !== hells.length
+        || hells.some(({level}) => {
+          const row = levels[level];
+          return !Array.isArray(row) || row.length !== 4 || row[0] !== 0
+            || row[1] !== null || row[2] !== null || row[3] !== null;
+        });
+    });
+    if (!legacyIds.length) return;
+    const legacy = element('details', undefined, 'legacy-records');
+    legacy.append(element('summary', '保存済みの設定2・3を確認'));
+    const showSavedSlots = () => {
+      if (!legacy.open || legacy.querySelector('table')) return;
+      for (const id of legacyIds) {
+        const slot = record.slots[id];
+        legacy.append(element('p', '旧設定' + id.slice(-1) + '「' + slot.name + '」・硬直 ' + slot.intervalSec.toFixed(1) + '秒', 'section-desc'), table(record, id));
+      }
+    };
+    legacy.addEventListener('toggle', showSavedSlots);
+    legacy.open = showLegacy === true;
+    showSavedSlots();
+    detail.append(legacy);
   }
 
   function ask(message, label, action) {
@@ -2478,7 +2421,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (dialog.returnValue === 'confirm') action?.();
   });
 
-  function entry(record, round, location, open, expected) {
+  function entry(record, round, location, open, expected, showLegacy) {
     const wrapper = element('article', undefined, 'speed-record-entry');
     const header = element('div', undefined, 'speed-record-header');
     const detail = element('details');
@@ -2490,9 +2433,9 @@ document.addEventListener('DOMContentLoaded', () => {
     summary.append(time);
     detail.append(summary);
     detail.addEventListener('toggle', () => {
-      if (detail.open && !detail.querySelector('table')) detail.append(table(record));
+      if (detail.open && !detail.querySelector('table')) renderRecord(detail, record);
     });
-    if (open) detail.append(table(record));
+    if (open) renderRecord(detail, record, showLegacy);
     const remove = button('削除', () => {
       ask(eventLabel(record) + 'の記録を削除しますか？', '削除する', () => {
         if (owner() === location) history.change(location, round, expected, null);
@@ -2527,10 +2470,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (signature === fingerprint) return;
     fingerprint = signature;
     const expanded = new Set([...list.querySelectorAll('details[open]')].map(detail => detail.dataset.historyKey));
+    const expandedLegacy = new Set([...list.querySelectorAll('.legacy-records[open]')]
+      .map(detail => detail.closest('[data-history-key]').dataset.historyKey));
     list.replaceChildren();
     for (const round of Object.keys(records).sort((a, b) => Number(b) - Number(a))) {
       const record = location ? records[round] : records[round].record;
-      if (record) list.append(entry(record, round, location, expanded.has(round), versions[round]));
+      if (record) list.append(entry(record, round, location, expanded.has(round), versions[round], expandedLegacy.has(round)));
     }
     if (!list.childElementCount && (syncState === 'local' || (syncState === 'confirmed' && !queued))) {
       list.append(element('p', '記録はまだありません。', 'section-desc'));
@@ -2540,7 +2485,7 @@ document.addEventListener('DOMContentLoaded', () => {
       box.dataset.historyKey = 'draft-' + edit.roundId;
       box.open = expanded.has(box.dataset.historyKey);
       box.append(element('summary', '第' + edit.roundId + '回の保留内容'));
-      if (edit.record) box.append(table(edit.record));
+      if (edit.record) renderRecord(box, edit.record, expandedLegacy.has(box.dataset.historyKey));
       else box.append(element('p', 'この開催回の記録を削除する操作です。'));
       box.append(button('最新記録を確認して反映', () => {
         const expected = versions[edit.roundId];
@@ -2592,11 +2537,11 @@ document.addEventListener('DOMContentLoaded', () => {
         status.textContent = '記録対象が変わりました。現在の対象を確認してから記録してください。';
         return;
       }
-      history.change(location, id, expected, snapshot(event, now, slots, hells, hourlyRates),
+      history.change(location, id, expected, snapshot(event, now, slots.slot1, hells, hourlyRates),
         !data.profile && !slotView && !recordHasDetachedValues);
     };
     const records = location ? data.records : data.local;
-    if (records[id]) ask(eventLabel(event) + 'の記録は既に保存されています。現在の3設定の内容で上書きしますか？',
+    if (records[id]) ask(eventLabel(event) + 'の記録は既に保存されています。以前の設定2・3を含む記録全体を、現在の1設定の内容で置き換えますか？',
       '上書き保存', store);
     else store();
   });
@@ -2614,35 +2559,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Setup Events
 function setupEventListeners() {
-  slotTabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => selectSlot(tab.dataset.slot));
-    tab.addEventListener('keydown', event => {
-      let next;
-      if (event.key === 'ArrowRight') next = (index + 1) % slotTabs.length;
-      else if (event.key === 'ArrowLeft') next = (index + slotTabs.length - 1) % slotTabs.length;
-      else if (event.key === 'Home') next = 0;
-      else if (event.key === 'End') next = slotTabs.length - 1;
-      else return;
-      event.preventDefault();
-      slotTabs[next].focus();
-      selectSlot(slotTabs[next].dataset.slot);
-    });
-  });
-  const saveName = () => {
-    const name = slotName.value.trim();
-    const valid = SpeedSlotLocal.valid('name', name);
-    showNameValidation(valid);
-    if (valid) slotStorage.change(selectedSlot, 'name', name);
-  };
-  slotName.addEventListener('input', event => { if (!event.isComposing) saveName(); });
-  slotName.addEventListener('compositionend', saveName);
-  slotName.addEventListener('blur', () => {
-    slotName.value = slots[selectedSlot].name;
-    showNameValidation(true);
-  });
-  slotName.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.isComposing) slotName.blur();
-  });
   storageSwitch.addEventListener('click', () => slotStorage.toggleLocal());
 
   // HELL Card Selection
@@ -2663,7 +2579,7 @@ function setupEventListeners() {
     if (!SpeedSlotLocal.valid('intervalSec', value)) return;
     state.intervalSec = value;
     elements.intervalDisplay.textContent = state.intervalSec.toFixed(1);
-    slotStorage.change(selectedSlot, 'intervalSec', value);
+    slotStorage.change('slot1', 'intervalSec', value);
   });
 
   // Time Preset Chips
@@ -2709,7 +2625,7 @@ function parseTimePart(input) {
 function commitBattleTime(level, seconds) {
   invalidTimeDrafts.delete(level);
   state.comparisonTimes[level] = seconds;
-  slotStorage.change(selectedSlot, 'hellTimesSec.' + level, seconds);
+  slotStorage.change('slot1', 'hellTimesSec.' + level, seconds);
 }
 
 function handleTimeInput() {
@@ -2931,7 +2847,6 @@ function createComparisonRow(hell) {
 }
 
 function renderComparisonTable(forceInputValues = false) {
-  renderSlotComparison();
   const hellLevels = [90, 95, 100, 150, 200, 250];
   const tbody = elements.comparisonTableBody;
 

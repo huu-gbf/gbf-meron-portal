@@ -162,6 +162,26 @@ test('initial cloud read and provisional cache are distinct from confirmed zero'
   } finally { ui.close(); }
 });
 
+test('untransferred history remains accessible even when setup is at defaults', async () => {
+  const ui = await fixture(true);
+  try {
+    assert.equal(ui.element('slotStorageSwitch').hidden,true);
+    const record = documents()[85].record;
+    const {slot1,...metadata} = record;
+    const saved = {record:{schemaVersion:1,...metadata,slots:{slot1,slot2:slot1,slot3:slot1}},shareable:false};
+    ui.window.localStorage.setItem(key+'local',JSON.stringify({confirmed:{},pending:{},records:{85:saved}}));
+    ui.window.dispatchEvent(new ui.window.StorageEvent('storage',{key:key+'local'}));
+    assert.equal(ui.element('speedRecordScope').hidden,false);
+    ui.element('switchSpeedRecordScope').click();
+    assert.match(ui.status(),/この端末の記録/);
+    assert.match(ui.list(),/第85回・闇有利/);
+    ui.element('switchSpeedRecordScope').click();
+    assert.doesNotMatch(ui.list(),/第85回・闇有利/);
+    assert.equal(ui.commits.length,0);
+    assert.deepEqual(JSON.parse(ui.window.localStorage.getItem(key+'local')).records[85],saved);
+  } finally { ui.close(); }
+});
+
 test('a complete record renders three matching slots and a complete tombstone renders zero', async () => {
   const ui = await fixture(true);
   try {
@@ -169,8 +189,12 @@ test('a complete record renders three matching slots and a complete tombstone re
     ui.deliver(documents(1));
     await until(() => ui.list().includes('第85回・闇有利'));
     ui.element('speedRecordList').querySelector('details').open = true;
+    await until(() => ui.element('speedRecordList').querySelector('.legacy-records'));
+    ui.element('speedRecordList').querySelector('.legacy-records').open = true;
     await until(() => ui.list().includes('設定3・世代1'));
-    for (const id of [1,2,3]) assert.match(ui.list(), new RegExp('設定' + id + '・世代1'));
+    assert.equal(ui.element('speedRecordList').querySelector('table').tHead.rows[0].cells.length,4);
+    for (const id of [2,3]) assert.match(ui.list(), new RegExp('設定' + id + '・世代1'));
+    assert.equal(ui.saved().confirmed['85'].record.slots.slot1.name,'設定1・世代1');
     const tombstone = documents(2,true);
     const stored = ui.saved();
     stored.pending['85'] = {roundId:'85', id:tombstone[85].operationId, base:1, record:null};
@@ -181,6 +205,39 @@ test('a complete record renders three matching slots and a complete tombstone re
     await until(() => ui.list() === empty);
     assert.equal(ui.status(), synced);
     assert.equal(ui.saved().confirmed['85'].record,null);
+  } finally { ui.close(); }
+});
+
+test('only complete unused placeholders are hidden and a real record named 未記録 stays visible', async () => {
+  const ui = await fixture(true);
+  try {
+    await ui.connect();
+    const unused = {name:'未記録', intervalSec:0,
+      levels:Object.fromEntries(levels.map(level => [level,[0,null,null,null]]))};
+    const first = documents(1);
+    first['85-slot2'].slot = unused;
+    first['85-slot3'].slot = unused;
+    ui.deliver(first);
+    const list = ui.element('speedRecordList');
+    await until(() => list.querySelector('article details'));
+    list.querySelector('article details').open = true;
+    await until(() => list.querySelector('table'));
+    assert.equal(list.querySelector('.legacy-records'),null);
+    assert.equal(list.querySelector('table').tBodies[0].rows.length,6);
+
+    const update = documents(2);
+    update['85-slot2'].slot = unused;
+    update['85-slot3'].slot = {...unused, levels:{...unused.levels, '250':[60,60,18600000,60]}};
+    ui.deliver(update);
+    await until(() => list.querySelector('.legacy-records'));
+    const legacy = list.querySelector('.legacy-records');
+    legacy.open = true;
+    await until(() => legacy.querySelector('table'));
+    assert.equal(legacy.querySelectorAll('table').length,1);
+    assert.match(legacy.textContent,/旧設定3「未記録」/);
+    assert.match(legacy.textContent,/60\.0/);
+    assert.deepEqual(ui.saved().confirmed['85'].record.slots.slot3.levels['250'],[60,60,18600000,60]);
+    assert.equal(ui.commits.length,0);
   } finally { ui.close(); }
 });
 
@@ -197,6 +254,8 @@ for (const [label, damage] of [
     ui.deliver(documents(1));
     await until(() => ui.status() === synced);
     ui.element('speedRecordList').querySelector('details').open = true;
+    await until(() => ui.element('speedRecordList').querySelector('.legacy-records'));
+    ui.element('speedRecordList').querySelector('.legacy-records').open = true;
     await until(() => ui.list().includes('設定3・世代1'));
     const old = ui.saved();
     const broken = documents(2);
