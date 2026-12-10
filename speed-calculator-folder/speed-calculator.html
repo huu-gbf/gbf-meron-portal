@@ -1126,9 +1126,6 @@ input[type=number] {
 .speed-record-header time { display: block; color: var(--text-muted); font-size: .8rem; }
 .speed-record-entry .speed-record-table { margin-top: 6px; }
 .speed-record-entry .section-desc { margin-block: 6px; }
-.legacy-settings, .legacy-records { margin-top: 8px; }
-.legacy-settings summary, .legacy-records > summary { cursor: pointer; }
-.legacy-settings p { overflow-wrap: anywhere; }
 .speed-record-table td span, .speed-record-table th small { display: block; }
 .speed-record-table .record-time { color: #f1f5f9; }
 .speed-record-table .record-clears { color: #7dd3fc; }
@@ -1187,10 +1184,6 @@ input[type=number] {
     <section id="protectedSettings" class="glass-card slot-controls" aria-label="保護された周回設定" hidden>
       <p id="slotStorageStatus" class="section-desc slot-storage-status" role="status" hidden></p>
       <button id="slotStorageSwitch" class="slot-tab" type="button" hidden></button>
-      <details id="legacySettings" class="legacy-settings" hidden>
-        <summary>以前の設定2・3を確認</summary>
-        <div id="legacySettingsValues"></div>
-      </details>
     </section>
 
     <!-- Main Grid -->
@@ -1661,15 +1654,7 @@ input[type=number] {
         .filter(entry => entry.conflict).map(entry => ({slot: id, field: entry.field, value: entry.value}))) : [];
       const confirmed = activeProfile && read(profileBase(activeProfile) + ':confirmedLocal');
       const needsReview = localFields.length > 0 && JSON.stringify(localFields) !== JSON.stringify(confirmed);
-      const settings = allSlots(visible);
-      const legacySlots = ids.slice(1).filter(id => {
-        if (activeProfile && !showLocal) {
-          return (cached(activeProfile, id)?.revision > 1) || pending(activeProfile, id).length > 0
-            || fields.some(field => getField(settings[id], field) !== getField(defaults[id], field));
-        }
-        return localFields.some(entry => entry.id === id);
-      });
-      onChange(settings, {showLocal, legacyPending, imported, legacy, conflicts, unavailable, legacySlots,
+      onChange(allSlots(visible), {showLocal, legacyPending, imported, legacy, conflicts, unavailable,
         storageFailed, syncWaiting: !!client && !session, view: showLocal ? null : activeProfile,
         canShowLocal: !!activeProfile && (legacyPending || needsReview || showLocal)});
     }
@@ -2229,8 +2214,6 @@ const validBattleTime = value => Number.isInteger(value) && value >= 1 && value 
 const materialName = hell => hell.level === 250 ? 'マリシャスクランプ' : '肉';
 const storageStatus = document.getElementById('slotStorageStatus');
 const storageSwitch = document.getElementById('slotStorageSwitch');
-const legacySettings = document.getElementById('legacySettings');
-const legacySettingsValues = document.getElementById('legacySettingsValues');
 let recordHasDetachedValues = false;
 let slots, slotStorage, slotView, memberConnection;
 
@@ -2297,21 +2280,12 @@ function receiveSlots(settings, status) {
     messages.push('同期先で更新がありました。' + slot.replace('slot', '枠') + '（' + slots[slot].name
       + '）の未送信値：' + format(field, value) + '。反映するには同期先を確認して再入力してください。');
   }
-  const legacyRows = status.legacySlots.map(id => {
-    const {name, intervalSec, hellTimesSec} = slots[id];
-    const row = document.createElement('p');
-    const times = Object.values(HELL_DATA).map(({level, name}) => name + ' ' + (hellTimesSec[level] || '—') + '秒');
-    row.textContent = '旧設定' + id.slice(-1) + '「' + name + '」・硬直 ' + intervalSec.toFixed(1) + '秒。' + times.join('、');
-    return row;
-  });
-  legacySettings.hidden = !legacyRows.length;
-  legacySettingsValues.replaceChildren(...legacyRows);
-  document.getElementById('protectedSettings').hidden = !messages.length && !status.canShowLocal && !legacyRows.length;
+  const canReviewUnsent = status.canShowLocal && (status.legacyPending || status.showLocal);
+  document.getElementById('protectedSettings').hidden = !messages.length && !canReviewUnsent;
   storageStatus.textContent = messages.join(' ');
   storageStatus.hidden = !messages.length;
-  storageSwitch.hidden = !status.canShowLocal;
-  storageSwitch.textContent = status.showLocal ? '同期する設定を表示'
-    : status.legacyPending ? '旧版の未送信データを確認' : '端末に残っている設定を確認';
+  storageSwitch.hidden = !canReviewUnsent;
+  storageSwitch.textContent = status.showLocal ? '同期する設定を表示' : '旧版の未送信データを確認';
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -2378,34 +2352,26 @@ document.addEventListener('DOMContentLoaded', () => {
     return node;
   }
 
-  function renderRecord(detail, record, showLegacy) {
-    detail.append(element('p', '硬直時間 ' + record.slots.slot1.intervalSec.toFixed(1) + '秒', 'section-desc'),
-      table(record, 'slot1'));
-    const legacyIds = ['slot2', 'slot3'].filter(id => {
+  function renderRecord(detail, record, id = 'slot1', label = '') {
+    const slot = record.slots[id];
+    detail.append(element('p', label + '硬直時間 ' + slot.intervalSec.toFixed(1) + '秒', 'section-desc'),
+      table(record, id));
+  }
+
+  function renderPendingRecord(detail, record) {
+    renderRecord(detail, record);
+    // A conflict may hold a write from an older client. Show its actual
+    // pending values in the conflict panel before the user can apply it.
+    for (const id of ['slot2', 'slot3']) {
       const {name, intervalSec, levels} = record.slots[id];
-      // Match the complete v1 placeholder so a saved name or a zero time
-      // on its own never makes a previous setting disappear.
-      return name !== '未記録' || intervalSec !== 0 || Object.keys(levels).length !== hells.length
-        || hells.some(({level}) => {
+      const placeholder = name === '未記録' && intervalSec === 0 && Object.keys(levels).length === hells.length
+        && hells.every(({level}) => {
           const row = levels[level];
-          return !Array.isArray(row) || row.length !== 4 || row[0] !== 0
-            || row[1] !== null || row[2] !== null || row[3] !== null;
+          return Array.isArray(row) && row.length === 4 && row[0] === 0
+            && row[1] === null && row[2] === null && row[3] === null;
         });
-    });
-    if (!legacyIds.length) return;
-    const legacy = element('details', undefined, 'legacy-records');
-    legacy.append(element('summary', '保存済みの設定2・3を確認'));
-    const showSavedSlots = () => {
-      if (!legacy.open || legacy.querySelector('table')) return;
-      for (const id of legacyIds) {
-        const slot = record.slots[id];
-        legacy.append(element('p', '旧設定' + id.slice(-1) + '「' + slot.name + '」・硬直 ' + slot.intervalSec.toFixed(1) + '秒', 'section-desc'), table(record, id));
-      }
-    };
-    legacy.addEventListener('toggle', showSavedSlots);
-    legacy.open = showLegacy === true;
-    showSavedSlots();
-    detail.append(legacy);
+      if (!placeholder) renderRecord(detail, record, id, '保留した設定「' + name + '」・');
+    }
   }
 
   function ask(message, label, action) {
@@ -2421,7 +2387,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (dialog.returnValue === 'confirm') action?.();
   });
 
-  function entry(record, round, location, open, expected, showLegacy) {
+  function entry(record, round, location, open, expected) {
     const wrapper = element('article', undefined, 'speed-record-entry');
     const header = element('div', undefined, 'speed-record-header');
     const detail = element('details');
@@ -2435,7 +2401,7 @@ document.addEventListener('DOMContentLoaded', () => {
     detail.addEventListener('toggle', () => {
       if (detail.open && !detail.querySelector('table')) renderRecord(detail, record);
     });
-    if (open) renderRecord(detail, record, showLegacy);
+    if (open) renderRecord(detail, record);
     const remove = button('削除', () => {
       ask(eventLabel(record) + 'の記録を削除しますか？', '削除する', () => {
         if (owner() === location) history.change(location, round, expected, null);
@@ -2470,12 +2436,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (signature === fingerprint) return;
     fingerprint = signature;
     const expanded = new Set([...list.querySelectorAll('details[open]')].map(detail => detail.dataset.historyKey));
-    const expandedLegacy = new Set([...list.querySelectorAll('.legacy-records[open]')]
-      .map(detail => detail.closest('[data-history-key]').dataset.historyKey));
     list.replaceChildren();
     for (const round of Object.keys(records).sort((a, b) => Number(b) - Number(a))) {
       const record = location ? records[round] : records[round].record;
-      if (record) list.append(entry(record, round, location, expanded.has(round), versions[round], expandedLegacy.has(round)));
+      if (record) list.append(entry(record, round, location, expanded.has(round), versions[round]));
     }
     if (!list.childElementCount && (syncState === 'local' || (syncState === 'confirmed' && !queued))) {
       list.append(element('p', '記録はまだありません。', 'section-desc'));
@@ -2485,7 +2449,7 @@ document.addEventListener('DOMContentLoaded', () => {
       box.dataset.historyKey = 'draft-' + edit.roundId;
       box.open = expanded.has(box.dataset.historyKey);
       box.append(element('summary', '第' + edit.roundId + '回の保留内容'));
-      if (edit.record) renderRecord(box, edit.record, expandedLegacy.has(box.dataset.historyKey));
+      if (edit.record) renderPendingRecord(box, edit.record);
       else box.append(element('p', 'この開催回の記録を削除する操作です。'));
       box.append(button('最新記録を確認して反映', () => {
         const expected = versions[edit.roundId];
@@ -2541,7 +2505,7 @@ document.addEventListener('DOMContentLoaded', () => {
         !data.profile && !slotView && !recordHasDetachedValues);
     };
     const records = location ? data.records : data.local;
-    if (records[id]) ask(eventLabel(event) + 'の記録は既に保存されています。以前の設定2・3を含む記録全体を、現在の1設定の内容で置き換えますか？',
+    if (records[id]) ask(eventLabel(event) + 'の記録は既に保存されています。現在の周回効率で記録全体を上書きしますか？',
       '上書き保存', store);
     else store();
   });

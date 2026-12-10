@@ -91,6 +91,36 @@ test('late legacy queue is readable in local view and never silently replaces th
   } finally { w.close(); }
 });
 
+test('ordinary saved settings have no review frame, but an unaddressed queue restores the review action', async () => {
+  const prefix='gbf_unf_speed_calc_v2:', old='gbf_unf_speed_calc_sync_pending';
+  const backup=prefix+'local:slot2:name';
+  const saved={[prefix+'membership']:'"PC"',[backup]:'"端末内の編成"','gbf_unf_speed_calc_times':'{"200":123}'};
+  for (const id of [1,2,3]) saved[prefix+'profile:PC:slot'+id]=JSON.stringify({
+    name:'同期済み編成'+id,intervalSec:3,hellTimesSec:{90:10,95:20,100:45,150:70,200:149,250:240},revision:2});
+  const w=await page(current,common,bridge,saved);
+  try {
+    const el=id=>w.document.getElementById(id);
+    const toggle=el('slotStorageSwitch');
+    assert.equal(el('protectedSettings').hidden,true);
+    assert.equal(toggle.hidden,true);
+    assert.equal(el('legacySettings'),null);
+    w.localStorage.setItem(old,'{"hellTimesSec.200":199}');
+    w.dispatchEvent(new w.StorageEvent('storage',{key:old}));
+    assert.equal(el('protectedSettings').hidden,false);
+    assert.equal(toggle.hidden,false);
+    assert.equal(toggle.textContent,'旧版の未送信データを確認');
+    assert.equal(el('totalBattleSeconds').textContent,'149');
+    toggle.click();
+    assert.match(el('slotStorageStatus').textContent,/旧版の保留値：200HELL 199秒/);
+    assert.equal(toggle.textContent,'同期する設定を表示');
+    toggle.click();
+    assert.equal(el('totalBattleSeconds').textContent,'149');
+    for (const [key,value] of Object.entries({...saved,[old]:'{"hellTimesSec.200":199}'})) {
+      assert.equal(w.localStorage.getItem(key),value,key);
+    }
+  } finally { w.close(); }
+});
+
 test('conflict shows remote time and the held value, then explicit re-entry creates a new edit', async () => {
   const prefix='gbf_unf_speed_calc_v2:', cache=prefix+'profile:PC:';
   const saved={[prefix+'membership']:'"PC"'};
@@ -103,6 +133,8 @@ test('conflict shows remote time and the held value, then explicit re-entry crea
   try {
     const el=id=>w.document.getElementById(id);
     assert.equal(el('totalBattleSeconds').textContent,'149');
+    assert.equal(el('protectedSettings').hidden,false);
+    assert.equal(el('slotStorageSwitch').hidden,true);
     assert.match(el('slotStorageStatus').textContent,/枠1（設定1）の未送信値：200HELL 137秒/);
     el('inputSeconds').value='17'; el('inputSeconds').dispatchEvent(new w.Event('input'));
     const keys=Object.keys(w.localStorage).filter(k=>k.startsWith(base));
