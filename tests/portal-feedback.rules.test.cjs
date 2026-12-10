@@ -28,12 +28,38 @@ const adminUid = 'wJRZibao8FgMDqDDQ3csPdVuGkx1';
 const canonicalLf = (value) => value.replace(/\r\n/g, '\n');
 const sha256 = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
 
-test('existing Firestore rules and Storage rules retain their baseline contents', () => {
+const storageRules = fs.readFileSync(path.join(root, 'storage.rules'), 'utf8');
+
+// Only these exact ranges were added to e5898668ee1bfb775d8fd9d10d4876a6899978a4.
+// The hashes cover each whole LF-normalized block, including the final newline.
+const approvedAdditions = [
+  {
+    firstLine: 143, lastLine: 227,
+    declaration: '      match /speedRecords/{recordDocId} {',
+    digest: 'f40d1afb07a1c2be70f41d881468efb470cb9594ea599a801d3ed21b15ed035a',
+  },
+  {
+    firstLine: 260, lastLine: 344,
+    declaration: '      match /settings/{slotId} {',
+    digest: '6d18caab6841cc8a2ecb6e5635786650efdf17ee3dac1162c5f43883b3cb9423',
+  },
+];
+
+function assertRulesMatchBaseline(firestore, storage) {
+  const currentLines = canonicalLf(firestore).split('\n');
+  // Remove verified ranges from bottom to top so their line numbers stay fixed.
+  for (const { firstLine, lastLine, declaration, digest } of [...approvedAdditions].reverse()) {
+    const block = currentLines.slice(firstLine - 1, lastLine);
+    assert.equal(block[0], declaration, 'Approved Rules block must begin at its reviewed line');
+    assert.equal(block.at(-1), '      }', 'Approved Rules block must end at its reviewed line');
+    assert.equal(sha256(block.join('\n') + '\n'), digest, 'Approved Rules block changed: ' + declaration);
+    currentLines.splice(firstLine - 1, block.length);
+  }
+
   // Baselines: sync 0d9842e, unchanged feedback from main 75e2876, and predictor score7 support.
-  // Allow checkout line-ending differences only; neither Rules block may drift.
   const begin = '    // Portal feedback MVP: BEGIN\n';
   const end = '    // Portal feedback MVP: END\n';
-  const current = canonicalLf(rules);
+  const current = currentLines.join('\n');
   assert.equal(current.split(begin).length, 2, 'one feedback block begins');
   assert.equal(current.split(end).length, 2, 'one feedback block ends');
   const start = current.indexOf(begin);
@@ -41,12 +67,74 @@ test('existing Firestore rules and Storage rules retain their baseline contents'
   assert.ok(finish > start);
   assert.equal(sha256(current.slice(start, finish)), '5de0713b8f393f318eba15b529c58476ef2ec068a22cd85d1cb5b2fc16688566', 'feedback Rules remain identical to published main');
   const original = current.slice(0, start) + current.slice(finish);
-  assert.equal(sha256(original), '8a64d5905ce3bdf8ed3d79725eb75c894ec4204071fced9b4a0414ce1018c52f');
+  assert.equal(sha256(original), '8a64d5905ce3bdf8ed3d79725eb75c894ec4204071fced9b4a0414ce1018c52f', 'Other Firestore Rules must match the baseline');
   assert.equal(
-    sha256(canonicalLf(fs.readFileSync(path.join(root, 'storage.rules'), 'utf8'))),
+    sha256(canonicalLf(storage)),
     '5223bdd146fead827cce89f6bbf0d9cbb836d8b815ca30c1192faff34351b507',
+    'Storage Rules must match the baseline',
   );
   assert.match(original, /match \/\{document=\*\*\} \{\n      allow read, write: if false;\n    \}/);
+}
+
+test('existing Firestore rules and Storage rules retain their baseline contents', () => {
+  assertRulesMatchBaseline(rules, storageRules);
+});
+
+function replaceOnce(text, from, to) {
+  const sections = text.split(from);
+  assert.equal(sections.length, 2, 'Mutation target must match exactly once: ' + from);
+  return sections.join(to);
+}
+
+for (const [name, from, to, error] of [
+  ['feedback Rules', 'match /portalFeedback/{reportId}', 'match /alternateFeedback/{reportId}', /feedback Rules remain identical/],
+  ['legacy single-setting Rules', 'match /settings/speedCalculator {', 'match /settings/alternateSpeedCalculator {'],
+  ['history-read Rules', 'match /settings/historyReadState {', 'match /settings/alternateHistoryReadState {'],
+  ['artifact Rules', 'match /settings/{artifactSettingsId} {', 'match /settings/{alternateArtifactSettingsId} {'],
+  ['predictor Rules', 'match /publicTools/yosenPredictor {', 'match /publicTools/alternatePredictor {'],
+  ['default deny', 'match /{document=**} {\n      allow read, write: if false;', 'match /{document=**} {\n      allow read: if false;'],
+  ['record history addition', "d.recordedAt > 0", "d.recordedAt >= 0", /Approved Rules block changed: .*speedRecords/],
+  ['three-slot addition', "d.fieldStates is map && validSlotName(d.name)", "d.fieldStates is map && d.name is string", /Approved Rules block changed: .*slotId/],
+]) {
+  test('Rules baseline rejects changed ' + name, () => {
+    const mutated = replaceOnce(canonicalLf(rules), from, to);
+    assert.throws(() => assertRulesMatchBaseline(mutated, storageRules), error || /Other Firestore Rules must match the baseline/);
+  });
+}
+
+test('Rules baseline rejects an unapproved match added outside the reviewed ranges', () => {
+  const insertion = '    match /{document=**} {\n';
+  const mutated = replaceOnce(canonicalLf(rules), insertion,
+    '    match /unapproved/{id} {\n      allow read: if false;\n    }\n' + insertion);
+  assert.throws(() => assertRulesMatchBaseline(mutated, storageRules), /Other Firestore Rules must match the baseline/);
+});
+
+test('Rules baseline rejects a relocated approved block with identical contents', () => {
+  const lines = canonicalLf(rules).split('\n');
+  const { firstLine, lastLine } = approvedAdditions[0];
+  const block = lines.splice(firstLine - 1, lastLine - firstLine + 1);
+  lines.splice(firstLine - 2, 0, ...block);
+  // After removal of that block, the rest of the file would still be identical.
+  assert.throws(() => assertRulesMatchBaseline(lines.join('\n'), storageRules), /Approved Rules block must begin/);
+});
+
+test('Rules baseline rejects a duplicate of an approved block', () => {
+  const lines = canonicalLf(rules).split('\n');
+  const { firstLine, lastLine } = approvedAdditions[1];
+  const block = lines.slice(firstLine - 1, lastLine).join('\n') + '\n';
+  const insertion = '      match /settings/historyReadState {\n';
+  const mutated = replaceOnce(lines.join('\n'), insertion, block + insertion);
+  assert.throws(() => assertRulesMatchBaseline(mutated, storageRules), /Other Firestore Rules must match the baseline/);
+});
+
+test('Rules baseline rejects changed Storage Rules', () => {
+  const mutated = replaceOnce(canonicalLf(storageRules), 'match /{allPaths=**}', 'match /{alternatePaths=**}');
+  assert.throws(() => assertRulesMatchBaseline(rules, mutated), /Storage Rules must match the baseline/);
+});
+
+test('Rules baseline allows CRLF checkout line endings', () => {
+  const crlf = (text) => canonicalLf(text).replace(/\n/g, '\r\n');
+  assertRulesMatchBaseline(crlf(rules), crlf(storageRules));
 });
 
 describe('portalFeedback rules on an isolated local demo project', { concurrency: false }, () => {

@@ -116,7 +116,7 @@ test('member-sync keeps calculator localStorage responsibility in calculator cod
   assert(!source.includes('localStorage.getItem'));
   assert(!source.includes('localStorage.removeItem'));
   const calculator=fs.readFileSync('speed-calculator-folder/speed-calculator.html','utf8');
-  for(const key of ['gbf_unf_speed_calc_times','gbf_unf_speed_calc_interval'])assert(calculator.includes(key));
+  for(const key of ['gbf_unf_speed_calc_times','gbf_unf_speed_calc_interval','gbf_unf_speed_calc_v2:'])assert(calculator.includes(key));
 });
 
 function settingsFixture() {
@@ -171,11 +171,14 @@ test('settings update paths and initial payload are allowlisted before any Fires
 test('Block 4B settings sync is connected only to the folder calculator',()=>{
   assert.equal(typeof require('../member-sync').createSpeedCalculatorSync,'function');
   const calculator=fs.readFileSync('speed-calculator-folder/speed-calculator.html','utf8');
-  assert(calculator.includes('MemberSync.createSpeedCalculatorSync('));
+  assert(calculator.includes('member.openSpeedCalculatorSlots(identity)'));
+  assert(calculator.includes('current.commitEdits(id, send)'));
   assert(calculator.includes("window.addEventListener('member-sync-connection'"));
   assert(fs.readFileSync('member-sync.js','utf8').includes("new CustomEvent('member-sync-connection'"));
   const root=fs.readFileSync('speed-calculator.html','utf8');
   assert(!root.includes('createSpeedCalculatorSync'));
+  assert(!root.includes('openSpeedCalculatorSlots'));
+  assert(!root.includes('gbf_unf_speed_calc_v2:'));
   assert(!root.includes('member-sync-connection'));
 });
 

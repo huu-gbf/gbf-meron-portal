@@ -27,6 +27,24 @@
     return Object.freeze({...data, hellTimesSec: Object.freeze({...data.hellTimesSec})});
   }
 
+  const SPEED_SLOT_IDS = Object.freeze(['slot1', 'slot2', 'slot3']);
+  const SPEED_SLOT_FIELDS = Object.freeze(['name', 'intervalSec', ...HELL_LEVELS.map(level => 'hellTimesSec.' + level)]);
+  const SPEED_SLOT_NAME_LIMIT = 24;
+  const validSpeedSlotName = value => typeof value === 'string' && value.trim() !== ''
+    && [...value].length <= SPEED_SLOT_NAME_LIMIT && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|[\ud800-\udfff]/u.test(value);
+  function validSpeedSlotField(field, value, allowLegacyZero = false) {
+    if (field === 'name') return validSpeedSlotName(value);
+    if (field === 'intervalSec') return validInterval(value);
+    return SPEED_SLOT_FIELDS.includes(field) && validHellSeconds(value) && (allowLegacyZero || value !== 0);
+  }
+  function copySpeedSlotValues(id, data) {
+    if (!SPEED_SLOT_IDS.includes(id) || !exactKeys(data, ['name', 'hellTimesSec', 'intervalSec'])
+        || !validSpeedSlotName(data.name)) throw new Error('INVALID_SETTINGS');
+    validateSpeedValues(data);
+    if (id !== 'slot1' && HELL_LEVELS.some(level => data.hellTimesSec[level] === 0)) throw new Error('INVALID_SETTINGS');
+    return {name: data.name, hellTimesSec: {...data.hellTimesSec}, intervalSec: data.intervalSec};
+  }
+
   const HISTORY_READ_FIELDS = ['schemaVersion', 'seenIds', 'revision', 'createdAt', 'updatedAt', 'updatedByDeviceId'];
   // Match the Rules RE2 bound of 512 Unicode code points, including emoji.
   const validHistoryId = value => typeof value === 'string' && value.length > 0 && [...value].length <= 512;
@@ -364,7 +382,7 @@
       ]);
       assertSettingsUser(user);
       assertHistoryMembership(profile, device);
-      return context;
+      return {...context, profile, device};
     }
     async function assertHistoryTransaction(transaction, context) {
       assertSettingsUser(context.user);
@@ -693,11 +711,288 @@
       return unsubscribe;
     }
 
+    async function openSpeedCalculatorSlots(expectedIdentity) {
+      const context = await historyReadContext(expectedHistoryMembership(expectedIdentity));
+      const base = context.profileRef.path + '/settings/';
+      const refs = Object.fromEntries(SPEED_SLOT_IDS.map((id, index) =>
+        [id, connection.db.doc(base + 'speedCalculatorSlot' + (index + 1))]));
+      const legacyRef = connection.db.doc(base + 'speedCalculator');
+      const read = (id, snapshot) => {
+        if (!snapshot.exists) return null;
+        const data = snapshot.data();
+        if (Object.hasOwn(data, 'fieldBase') !== Object.hasOwn(data, 'fieldStates')) throw new Error('INVALID_SETTINGS');
+        const {name, fieldBase = data.revision, fieldStates = {}, ...envelope} = data;
+        const settings = validateSpeedSettings(envelope, firebase.firestore.Timestamp);
+        copySpeedSlotValues(id, {name, hellTimesSec: settings.hellTimesSec, intervalSec: settings.intervalSec});
+        if (!Number.isSafeInteger(fieldBase) || fieldBase < 1 || fieldBase > settings.revision
+            || !fieldStates || typeof fieldStates !== 'object' || Array.isArray(fieldStates)
+            || !Object.entries(fieldStates).every(([key, state]) => SPEED_SLOT_FIELDS.some(field => stateKey(field) === key)
+              && exactKeys(state, ['rev', 'id']) && Number.isSafeInteger(state.rev)
+              && state.rev > fieldBase && state.rev <= settings.revision && validEditId(state.id))) throw new Error('INVALID_SETTINGS');
+        return Object.freeze({...settings, name, fieldBase, fieldStates});
+      };
+      const readAll = async marker => {
+        const snapshots = await Promise.all(SPEED_SLOT_IDS.map(id =>
+          id === 'slot1' && marker ? marker : refs[id].get({source: 'server'})));
+        assertSettingsUser(context.user);
+        const slots = SPEED_SLOT_IDS.map((id, i) => [id, read(id, snapshots[i])]);
+        if (slots.some(([, value]) => !value)) throw new Error('SETTINGS_NOT_INITIALIZED');
+        return Object.fromEntries(slots);
+      };
+
+      async function initialize(defaultSlots, localSlots) {
+        const copy = slots => SPEED_SLOT_IDS.map(id => copySpeedSlotValues(id, slots[id]));
+        const defaults = copy(defaultSlots);
+        const local = localSlots === undefined ? undefined : copy(localSlots);
+        const existing = await refs.slot1.get({source: 'server'});
+        assertSettingsUser(context.user);
+        if (existing.exists) return readAll(existing);
+
+        // The pairing API stamps the first device and profile with the same time.
+        const createdAt = context.profile.data().createdAt;
+        const linkedAt = context.device.data().linkedAt;
+        const founder = createdAt instanceof firebase.firestore.Timestamp
+          && linkedAt instanceof firebase.firestore.Timestamp && createdAt.isEqual(linkedAt);
+        let creating = false;
+        try {
+          await connection.db.runTransaction(async transaction => {
+            creating = false;
+            assertSettingsUser(context.user);
+            // Rules recheck the bound profile and active device at commit. Only
+            // the marker and the source being migrated need transaction reads.
+            const marker = await transaction.get(refs.slot1);
+            if (marker.exists) return;
+            const legacy = validatedSettings(await transaction.get(legacyRef));
+            assertSettingsUser(context.user);
+            const initial = !legacy && founder && local ? local : defaults;
+            if (legacy) initial[0] = {...defaults[0], hellTimesSec: legacy.hellTimesSec, intervalSec: legacy.intervalSec};
+            creating = true;
+            SPEED_SLOT_IDS.forEach((id, i) => transaction.set(refs[id], {
+              schemaVersion: 1, ...initial[i], fieldBase: 1, fieldStates: {}, revision: 1, updatedByDeviceId: context.identity.deviceId,
+              createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            }));
+          });
+        } catch (error) {
+          // A concurrent creator can satisfy the transaction's read precondition
+          // only after Rules have already rejected the second create.
+          if (!creating || error?.code !== 'permission-denied') throw error;
+          await historyReadContext(context);
+          if (!(await refs.slot1.get({source: 'server'})).exists) throw error;
+        }
+        return readAll();
+      }
+
+      const stateKey = field => field.replace('hellTimesSec.', '');
+      const validEditId = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
+      function freshId() {
+        return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+      }
+      // A confirmed snapshot is the editing baseline. An unacknowledged predecessor
+      // may also be the baseline for a newer edit typed while it was in flight.
+      async function commitEdits(id, edits, fresh = false) {
+        if (!SPEED_SLOT_IDS.includes(id) || !Array.isArray(edits) || !edits.length
+            || !edits.every(edit => edit && validSpeedSlotField(edit.field, edit.value) && validEditId(edit.id)
+              && (fresh || (Number.isSafeInteger(edit.base) && edit.base > 0
+                && (edit.predecessor === undefined || validEditId(edit.predecessor)))))
+            || new Set(edits.map(edit => edit.field)).size !== edits.length) {
+          throw new Error('INVALID_SETTINGS');
+        }
+        const ref = refs[id];
+        for (let attempt = 0; ; attempt++) {
+          let observed;
+          try {
+            return await connection.db.runTransaction(async transaction => {
+              observed = undefined;
+              await assertHistoryTransaction(transaction, context);
+              const latest = read(id, await transaction.get(ref));
+              assertSettingsUser(context.user);
+              if (!latest) throw new Error('SETTINGS_NOT_INITIALIZED');
+              observed = latest.revision;
+              const patch = {}, states = {...latest.fieldStates}, conflicts = [];
+              for (const edit of edits) {
+                const key = stateKey(edit.field), state = states[key];
+                const same = speedSlotField(latest, edit.field) === edit.value;
+                if (state?.id === edit.id && same) continue;
+                if (!fresh && (state?.rev ?? latest.fieldBase) !== edit.base
+                    && !(state && state.id === edit.predecessor)) {
+                  conflicts.push(edit.field);
+                  continue;
+                }
+                if (same) continue;
+                patch[edit.field] = edit.value;
+                states[key] = {rev: observed + 1, id: edit.id};
+              }
+              if (!Object.keys(patch).length) return {revision: observed, conflicts};
+              if (observed === Number.MAX_SAFE_INTEGER) throw new Error('INVALID_SETTINGS');
+              transaction.update(ref, {...patch, fieldBase: latest.fieldBase, fieldStates: states,
+                revision: observed + 1, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                updatedByDeviceId: context.identity.deviceId});
+              return {revision: observed + 1, conflicts};
+            });
+          } catch (error) {
+            if (error?.code !== 'permission-denied' || observed === undefined || attempt >= 2) throw error;
+            await historyReadContext(context);
+            const fresh = read(id, await ref.get({source: 'server'}));
+            if (!fresh || fresh.revision <= observed) throw error;
+          }
+        }
+      }
+
+      async function update(id, patch) {
+        if (!patch || typeof patch !== 'object') throw new Error('INVALID_SETTINGS');
+        const edits = Object.entries(patch).map(([field, value]) => ({field, value, id: freshId()}));
+        return (await commitEdits(id, edits, true)).revision;
+      }
+
+      function subscribe(callback, onError) {
+        let stopped = false;
+        const stops = [];
+        const stop = () => { stopped = true; stops.splice(0).forEach(unsubscribe => unsubscribe()); };
+        const track = unsubscribe => { if (stopped) unsubscribe(); else stops.push(unsubscribe); };
+        const fail = error => { if (!stopped) { stop(); onError(error); } };
+        const guard = handler => value => queueMicrotask(() => {
+          if (stopped) return;
+          try { assertSettingsUser(context.user); handler(value); }
+          catch (error) { fail(error); }
+        });
+        const watch = (ref, handler) => track(ref.onSnapshot({includeMetadataChanges: true}, guard(snapshot => {
+          if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) handler(snapshot);
+        }), fail));
+        try {
+          track(connection.auth.onAuthStateChanged(guard(() => {}), fail));
+          watch(context.identityRef, snapshot => assertSettingsIdentity(snapshot.data(), context.identity));
+          for (const ref of [context.profileRef, context.deviceRef]) watch(ref, snapshot => {
+            if (!snapshot.exists || snapshot.data().status !== 'active') throw new Error('MEMBERSHIP_REQUIRED');
+          });
+          for (const id of SPEED_SLOT_IDS) watch(refs[id], snapshot => {
+            const settings = read(id, snapshot);
+            if (!settings) throw new Error('SETTINGS_NOT_INITIALIZED');
+            callback(id, settings);
+          });
+        } catch (error) { fail(error); }
+        return stop;
+      }
+      return Object.freeze({profileId: context.identity.profileId, initialize, update, commitEdits: (id, edits) => commitEdits(id, edits), subscribe});
+    }
+
+    async function openSpeedRecords(expectedIdentity) {
+      const context = await historyReadContext(expectedHistoryMembership(expectedIdentity));
+      const profileId = context.identity.profileId;
+      const records = connection.db.collection(context.profileRef.path + '/speedRecords');
+      const stamp = firebase.firestore.Timestamp;
+      const created = context.profile.data().createdAt, linked = context.device.data().linkedAt;
+      const founder = created instanceof stamp && linked instanceof stamp && created.isEqual(linked);
+      const isRound = id => typeof id === 'string' && /^[1-9][0-9]{0,3}$/.test(id);
+      const isOperation = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
+      function read(id, header, parts) {
+        if (!header?.exists) return null;
+        const {schemaVersion, revision, operationId, record, updatedAt, updatedByDeviceId} = header.data();
+        const stored = parts.map(part => part?.exists ? part.data() : null);
+        if (!isRound(id) || schemaVersion !== 1 || !Number.isSafeInteger(revision) || revision < 1
+            || !isOperation(operationId) || !(updatedAt instanceof stamp) || !validId(updatedByDeviceId)
+            || (record !== null && (record?.id !== id || record.round !== Number(id)))
+            || stored.some(part => part?.roundId !== id || part.revision !== revision || part.operationId !== operationId
+              || (part.slot === null) !== (record === null))) {
+          throw new Error('INVALID_SPEED_RECORD');
+        }
+        if (record === null) return {revision, operationId, record};
+        const {slot1, ...metadata} = record;
+        return {revision, operationId, record: {schemaVersion, ...metadata,
+          slots: {slot1, slot2: stored[0].slot, slot3: stored[1].slot}}};
+      }
+
+      async function commit(id, edit) {
+        if (!isRound(id) || !isOperation(edit?.id) || !Number.isSafeInteger(edit.base) || edit.base < 0
+            || (edit.predecessor !== undefined && !isOperation(edit.predecessor))
+            || (edit.record !== null && (edit.record?.schemaVersion !== 1 || edit.record.id !== id
+              || edit.record.round !== Number(id)))) {
+          throw new Error('INVALID_SPEED_RECORD');
+        }
+        const ref = records.doc(id);
+        const partIds = ['slot2', 'slot3'];
+        const partRefs = partIds.map(slot => records.doc(id + '-' + slot));
+        const getRecord = async operation => {
+          const header = await operation(ref);
+          return header.exists ? read(id, header, await Promise.all(partRefs.map(operation))) : null;
+        };
+        for (let attempt = 0; ; attempt++) {
+          let observed;
+          try {
+            return await connection.db.runTransaction(async tx => {
+              // Reads and writes to this fixed path are each checked against the
+              // current profile membership and active device by the record Rules.
+              assertSettingsUser(context.user);
+              const latest = await getRecord(doc => tx.get(doc));
+              assertSettingsUser(context.user);
+              observed = latest?.revision ?? 0;
+              if (latest?.operationId === edit.id) return {latest, conflict: false};
+              if (observed !== edit.base && (!latest || latest.operationId !== edit.predecessor)) {
+                return {latest, conflict: true};
+              }
+              if (edit.record === null && !latest?.record) return {latest, conflict: false};
+              const next = {revision: observed + 1, operationId: edit.id, record: edit.record};
+              const envelope = {schemaVersion: 1, revision: next.revision, operationId: next.operationId,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedByDeviceId: context.identity.deviceId};
+              let header = null;
+              if (edit.record) {
+                const {slots, schemaVersion, ...metadata} = edit.record;
+                header = {...metadata, slot1: slots.slot1};
+              }
+              tx.set(ref, {...envelope, record: header});
+              partRefs.forEach((part, index) => tx.set(part, {...envelope, roundId: id,
+                slot: edit.record ? edit.record.slots[partIds[index]] : null}));
+              return {latest: next, conflict: false};
+            });
+          } catch (error) {
+            if (attempt >= 2 || observed === undefined || error?.code !== 'permission-denied') throw error;
+            await historyReadContext(context);
+            const fresh = await ref.get({source: 'server'});
+            if ((fresh.data()?.revision ?? 0) <= observed) throw error;
+          }
+        }
+      }
+
+      function subscribe(receive, onError, onCache = () => {}) {
+        let stopped = false;
+        const stops = [];
+        const stop = () => { stopped = true; stops.splice(0).forEach(unsubscribe => unsubscribe()); };
+        const track = unsubscribe => { if (stopped) unsubscribe(); else stops.push(unsubscribe); };
+        const fail = error => { if (!stopped) { stop(); onError(error); } };
+        const guard = fn => value => queueMicrotask(() => {
+          if (stopped) return;
+          try { assertSettingsUser(context.user); fn(value); } catch (error) { fail(error); }
+        });
+        const watch = (ref, fn) => track(ref.onSnapshot({includeMetadataChanges: true}, guard(snapshot => {
+          if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) fn(snapshot);
+        }), fail));
+        try {
+          track(connection.auth.onAuthStateChanged(guard(() => {}), fail));
+          watch(context.identityRef, snapshot => assertSettingsIdentity(snapshot.data(), context.identity));
+          watch(context.profileRef, snapshot => assertHistoryMembership(snapshot, context.device));
+          watch(context.deviceRef, snapshot => assertHistoryMembership(context.profile, snapshot));
+          track(records.onSnapshot({includeMetadataChanges: true}, guard(snapshot => {
+            if (snapshot.metadata.fromCache) { onCache(); return; }
+            if (snapshot.metadata.hasPendingWrites) return;
+            const docs = new Map(snapshot.docs.map(doc => [doc.id, doc]));
+            const rounds = new Set([...docs.keys()].map(id => id.replace(/-slot[23]$/, '')).filter(isRound));
+            receive(Object.fromEntries([...rounds].map(id => {
+              const header = docs.get(id);
+              if (!header?.exists) throw new Error('INVALID_SPEED_RECORD');
+              return [id, read(id, header, ['slot2', 'slot3'].map(slot => docs.get(id + '-' + slot)))];
+            })));
+          }), fail));
+        } catch (error) { fail(error); }
+        return stop;
+      }
+      return Object.freeze({profileId, founder, subscribe, commit});
+    }
+
     return Object.freeze({ startAuthentication, restoreAuthentication, getIdentity, request,
       getSpeedCalculatorSettings, initializeSpeedCalculatorSettings, updateSpeedCalculatorField,
       subscribeSpeedCalculatorSettings, getHistoryReadState, initializeHistoryReadState,
       markHistorySeen, subscribeHistoryReadState, getArtifactSettings, initializeArtifactSettings,
-      updateArtifactSetting, resetArtifactSettings, subscribeArtifactSettings });
+      updateArtifactSetting, resetArtifactSettings, subscribeArtifactSettings, openSpeedCalculatorSlots, openSpeedRecords });
   }
 
   // One controller per calculator; only explicit input events queue writes.
@@ -1323,7 +1618,10 @@
     return handle;
   }
 
+  const speedSlotField = (settings, field) => field.startsWith('hellTimesSec.')
+    ? settings?.hellTimesSec?.[field.slice(13)] : settings?.[field];
   const api = Object.freeze({ APP_NAME, createMemberSync, createSpeedCalculatorSync, createHistoryReadSync,
+    SPEED_SLOT_PROTOCOL: 2, SPEED_SLOT_IDS, SPEED_SLOT_FIELDS, SPEED_SLOT_NAME_LIMIT, validSpeedSlotField, speedSlotField,
     mountHistoryReadSync, createPairing, normalizeCode, errorText, localOptions, environmentOptions, mount });
   if (typeof module === 'object' && module.exports) module.exports = api;
   else {

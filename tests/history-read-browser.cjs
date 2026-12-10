@@ -113,6 +113,7 @@ function installCompat({identity, seed, missingSdk}) {
     app(name = '[DEFAULT]') { return apps.find(app => app.name === name); },
     auth() { return firebase.app().auth(); }, firestore() { return firebase.app().firestore(); }
   };
+  firebase.initializeApp({projectId:'history-admin-fixture'});
   firebase.auth.Auth = {Persistence:{LOCAL:'local'}};
   firebase.firestore.Timestamp = Timestamp;
   firebase.firestore.FieldValue = {serverTimestamp:() => ({__operation:'timestamp'}),
@@ -176,7 +177,7 @@ function createHistoryFixture(browser) {
     await context.addInitScript(installCompat,{identity,seed,missingSdk});
     await context.route('**/*', async route => {
       const url = new URL(route.request().url()); requests.push(url.href);
-      const allowed = {'/index.html':'index.html','/':'index.html','/member-sync.js':'member-sync.js',
+      const allowed = {'/index.html':'index.html','/':'index.html','/member-sync.js':'member-sync.js','/member-sync.css':'member-sync.css',
         '/firebase-config.js':'firebase-config.js','/css/tailwind.min.css':'css/tailwind.min.css','/favicon.svg':'favicon.svg'};
       if (url.origin === ORIGIN && allowed[url.pathname]) {
         const file = allowed[url.pathname];
@@ -187,6 +188,9 @@ function createHistoryFixture(browser) {
       if (url.hostname === 'www.gstatic.com' || url.pathname.startsWith('/sdk/'))
         return route.fulfill({status:200,contentType:'application/javascript',body:'/* In-memory browser fixture; no remote SDK. */'});
       if (url.hostname === 'fonts.googleapis.com') return route.fulfill({status:200,contentType:'text/css',body:''});
+      if (url.origin === ORIGIN && ['/api/member-sync/status','/api/member-sync/invites/pending'].includes(url.pathname) && route.request().method() === 'GET'
+          && route.request().headers().authorization === 'Bearer fixture-member-token')
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(url.pathname.endsWith('/status') ? {status:'ready'} : {requests:[]})});
       if (url.pathname === '/api/visit') return route.fulfill({status:200,contentType:'application/json',body:'{}',headers:{'access-control-allow-origin':'*'}});
       errors.push('Unexpected browser request: '+url.href);
       return route.abort();

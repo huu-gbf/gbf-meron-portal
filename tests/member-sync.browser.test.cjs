@@ -80,7 +80,7 @@ test('real browser pairing, reload, admin isolation, desktop/mobile and calculat
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9099');
   const server=spawn('python',['-B','-m','uvicorn','member-sync-release-browser:app','--app-dir','tests',
-    '--host','127.0.0.1','--port','18765','--no-access-log'],{stdio:['ignore','pipe','pipe'],windowsHide:true});
+    '--host','127.0.0.1','--port','18765','--no-access-log'],{env:{...process.env,MEMBER_SYNC_TEST_V1:'1'},stdio:['ignore','pipe','pipe'],windowsHide:true});
   let serverErrors='';server.stderr.on('data',chunk=>{serverErrors+=chunk;});
   let browser;
   const output=process.env.MEMBER_SYNC_ARTIFACT_DIR || fs.mkdtempSync(path.join(os.tmpdir(),'member-sync-browser-'));

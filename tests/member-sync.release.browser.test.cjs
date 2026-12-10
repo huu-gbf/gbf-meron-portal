@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require('playwright');
 const ORIGIN = 'http://127.0.0.1:18766';
-const HISTORY_ID = '2026/11/24|古戦場 周回効率・時速計算ツールを改善';
+const slotTime = ({profileId, value}) =>
+  JSON.parse(localStorage.getItem('gbf_unf_speed_calc_v2:profile:'+profileId+':slot1'))?.hellTimesSec['200'] === value;
 const SPEED = ORIGIN + '/speed-calculator-folder/speed-calculator.html';
 const waitStatus = page => page.waitForFunction(() => document.querySelector('[data-sync="status"]')?.textContent.includes('接続済み'));
 const uid = page => page.evaluate(() => firebase.app('member-sync').auth().currentUser?.uid);
@@ -100,18 +101,21 @@ test('release: pairing persists across speed, portal and Artifact on PC/mobile',
       profileId=await pc.evaluate(async()=> (await firebase.app('member-sync').firestore().doc('memberIdentities/'+firebase.app('member-sync').auth().currentUser.uid).get()).data().profileId);
     });
     await t.test('calculator keeps bidirectional sync and links back to expanded TOP settings', async () => {
-      for(const page of [pc,phone]) { await page.goto(SPEED); await waitStatus(page); }
+      for(const page of [pc,phone]) {
+        await page.goto(SPEED); await waitStatus(page);
+        await page.waitForFunction(profile => JSON.parse(localStorage.getItem('gbf_unf_speed_calc_v2:membership')) === profile,profileId);
+      }
       assert.equal(await pc.locator('[data-sync="start"]').count(),0);
       await pc.locator('.table-time-input[data-hell="200"][data-time-part="minutes"]').fill('0');
       await pc.locator('.table-time-input[data-hell="200"][data-time-part="seconds"]').fill('42');
-      await phone.waitForFunction(()=>JSON.parse(localStorage.getItem('gbf_unf_speed_calc_times'))?.['200']===42);
+      await phone.waitForFunction(slotTime,{profileId,value:42});
       assert.equal(await phone.locator('.table-time-input[data-hell="200"][data-time-part="minutes"]').inputValue(),'0');
       assert.equal(await phone.locator('.table-time-input[data-hell="200"][data-time-part="seconds"]').inputValue(),'42');
       await phone.locator('.table-time-input[data-hell="200"][data-time-part="seconds"]').fill('0');
       assert(await phone.locator('#btnCopyResult').isDisabled());
-      assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('gbf_unf_speed_calc_times'))[200]),42);
+      assert(await phone.evaluate(slotTime,{profileId,value:42}));
       await phone.locator('.table-time-input[data-hell="200"][data-time-part="seconds"]').fill('1');
-      await pc.waitForFunction(()=>JSON.parse(localStorage.getItem('gbf_unf_speed_calc_times'))?.['200']===1);
+      await pc.waitForFunction(slotTime,{profileId,value:1});
       assert.equal(await pc.locator('.table-time-input[data-hell="200"][data-time-part="minutes"]').inputValue(),'0');
       assert.equal(await pc.locator('.table-time-input[data-hell="200"][data-time-part="seconds"]').inputValue(),'1');
       for(const [page,expected] of [[pc,pcUid],[phone,phoneUid]]) {
@@ -124,17 +128,21 @@ test('release: pairing persists across speed, portal and Artifact on PC/mobile',
       }
     });
     await t.test('same-browser portal restores identity and latest history sync with admin Auth intact', async () => {
+      let latestId;
       for (const [page,expected] of [[pc,pcUid],[phone,phoneUid]]) {
         await page.goto(ORIGIN+'/index.html');
         await waitStatus(page);
         await page.waitForFunction(profile => window.historyReadLocalState?.snapshot().profileId===profile,profileId);
         assert.equal(await uid(page),expected);
-        assert.equal(await page.evaluate(()=>getLatestHistoryId()),HISTORY_ID);
         const ids=await page.locator('#historyTimeline > div').evaluateAll(items=>items.map(item=>item.querySelector('span.font-mono').textContent.trim()+'|'+item.querySelector('strong').textContent.trim()));
-        assert.equal(ids.filter(id=>id===HISTORY_ID).length,1);
-        assert.deepEqual(ids.slice(0,3),[HISTORY_ID,'2026/10/23|PC・スマホ間の端末同期に対応',
-          '2026/10/20|不具合・要望フォームを追加']);
-        assert((await page.locator('#historyTimeline > :nth-child(2) p').textContent()).includes('速度計算・更新履歴の既読状態・アーティファクト整理の設定を、PCとスマホで共有できるようになりました。'));
+        latestId ??= ids[0];
+        assert.equal(await page.evaluate(()=>getLatestHistoryId()),latestId);
+        assert.equal(ids[0],latestId);
+        assert.equal(ids.filter(id=>id===latestId).length,1);
+        assert.deepEqual(ids.map(id=>id.split('|')[0]),ids.map(id=>id.split('|')[0]).sort().reverse());
+        const pairingId='2026/10/23|PC・スマホ間の端末同期に対応', feedbackId='2026/10/20|不具合・要望フォームを追加';
+        assert(ids.indexOf(pairingId)>0 && ids.indexOf(feedbackId)>ids.indexOf(pairingId));
+        assert((await page.locator('#historyTimeline > div').nth(ids.indexOf(pairingId)).locator('p').textContent()).includes('速度計算・更新履歴の既読状態・アーティファクト整理の設定を、PCとスマホで共有できるようになりました。'));
         assert.equal(await page.locator('#historyNewBadge').isVisible(),true);
       }
       await pc.waitForFunction(expected => firebase.auth().currentUser?.uid===expected,adminUid);
@@ -143,18 +151,19 @@ test('release: pairing persists across speed, portal and Artifact on PC/mobile',
       assert(await pc.locator('#sec-device-sync details').evaluate(el=>el.open));
       await phone.waitForFunction(()=>document.getElementById('historyNewBadge').classList.contains('hidden'));
       for(const page of [pc,phone]) {
-        await page.waitForFunction(id=>window.historyReadLocalState.snapshot().seenIds.includes(id),HISTORY_ID);
+        await page.waitForFunction(id=>window.historyReadLocalState.snapshot().seenIds.includes(id),latestId);
         const saved=await page.evaluate(async profile=>(await firebase.app('member-sync').firestore().doc('memberProfiles/'+profile+'/settings/historyReadState').get({source:'server'})).data(),profileId);
-        assert(saved.seenIds.includes(HISTORY_ID));
+        assert(saved.seenIds.includes(latestId));
         assert(saved.seenIds.length<=256);
       }
       await phone.reload();
       await phone.waitForFunction(profile=>window.historyReadLocalState?.snapshot().profileId===profile,profileId);
-      assert(await phone.evaluate(id=>historyReadLocalState.snapshot().seenIds.includes(id),HISTORY_ID));
+      assert(await phone.evaluate(id=>historyReadLocalState.snapshot().seenIds.includes(id),latestId));
       assert.equal(await phone.locator('#historyNewBadge').isVisible(),false);
     });
     await t.test('existing navigation and feedback anchor/card work at both widths', async () => {
       for (const page of [pc,phone]) {
+        await page.goto(ORIGIN+'/index.html'); await waitStatus(page);
         const mobile=page.viewportSize().width===390;
         for (const id of ['history','schedule','recruit','links','formations','feedback']) {
           if(mobile) await page.locator('button[onclick="toggleMobileMenu()"]').click();
@@ -202,9 +211,12 @@ test('release: pairing persists across speed, portal and Artifact on PC/mobile',
       await pc.waitForFunction(expected=>firebase.auth().currentUser?.uid===expected,adminUid);
     });
     await t.test('release assets use expected cache identifiers; no unexpected errors or external traffic', async () => {
-      const assets=requests.filter(url=>/\/(member-sync\.(js|css)|artifact-(catalog|sync)\.js)$/.test(url.pathname));
-      for(const file of ['member-sync.js','member-sync.css','artifact-catalog.js','artifact-sync.js']) assert(assets.some(url=>url.pathname.endsWith('/'+file)));
-      for(const url of assets) assert(['member-sync-rc1','member-sync-ui2'].includes(url.searchParams.get('v')));
+      const assets=requests.filter(url=>/\/(member-sync\.(js|css)|speed-slots\.js|artifact-(catalog|sync)\.js)$/.test(url.pathname));
+      for(const file of ['member-sync.js','member-sync.css','artifact-catalog.js','artifact-sync.js','speed-slots.js']) assert(assets.some(url=>url.pathname.endsWith('/'+file)));
+      const expected = {'member-sync.js':['member-sync-rc1','member-sync-ui2','speed-records-2'],
+        'speed-slots.js':['2'],'member-sync.css':['member-sync-ui2'],'artifact-catalog.js':['member-sync-rc1'],'artifact-sync.js':['member-sync-rc1']};
+      for(const url of assets) assert(expected[url.pathname.split('/').pop()].includes(url.searchParams.get('v')),url.href);
+      assert(assets.some(url=>url.pathname.endsWith('/member-sync.js') && url.searchParams.get('v')==='speed-records-2'));
       assert.equal(requests.filter(url=>url.pathname.endsWith('/accounts:signUp')).length,3,
         'only two paired identities and one explicit default-admin fixture account are created');
       assert.deepEqual(blocked,[]); assert.deepEqual(errors,[]);

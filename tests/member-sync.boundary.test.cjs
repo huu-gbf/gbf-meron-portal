@@ -6,16 +6,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {JSDOM} = require('jsdom');
-const {createSpeedCalculatorSync} = require('../member-sync');
+const sync = require('../member-sync');
 
 const html = fs.readFileSync(path.join(__dirname, '../speed-calculator-folder/speed-calculator.html'), 'utf8');
-const calculatorScript = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
-  .map(match => match[1]).find(script => script.includes('const HELL_DATA ='));
-assert(calculatorScript, 'actual calculator script must exist');
+const adapter = fs.readFileSync(path.join(__dirname,'../speed-calculator-folder/speed-slots.js'),'utf8');
+const storePrefix = 'gbf_unf_speed_calc_v2:profile:boundary:';
 const levels = [90, 95, 100, 150, 200, 250];
 const timesKey = 'gbf_unf_speed_calc_times';
 const intervalKey = 'gbf_unf_speed_calc_interval';
-const pendingKey = 'gbf_unf_speed_calc_sync_pending';
 const copy = value => JSON.parse(JSON.stringify(value));
 async function settle() {
   for (let i = 0; i < 30; i++) await Promise.resolve();
@@ -24,34 +22,51 @@ function transport() {
   let remote = {hellTimesSec:{90:10,95:20,100:45,150:70,200:90,250:240}, intervalSec:3, revision:1};
   const listeners = new Set(), writes = [], held = [];
   let offline = false, holdNext = false;
-  function commit(field, value) {
-    const next = copy(remote);
-    if (field === 'intervalSec') next.intervalSec = value;
-    else next.hellTimesSec[field.split('.')[1]] = value;
-    publish(next);
-    return remote.revision;
+  let states = {};
+  const confirmed = () => ({...copy(remote),name:'設定1',fieldStates:copy(states),fieldBase:1});
+  function publish(next, stamps) {
+    const rev = remote.revision + 1;
+    const changes = stamps ?? Object.fromEntries(['intervalSec',...levels.map(level=>'hellTimesSec.'+level)]
+      .filter(field => sync.speedSlotField(remote,field) !== sync.speedSlotField(next,field))
+      .map(field => [field.replace('hellTimesSec.',''), {rev,id:crypto.randomUUID().replaceAll('-','')}]));
+    states = {...states,...changes};
+    remote = {...copy(next), revision:rev};
+    listeners.forEach(callback => callback('slot1',confirmed()));
   }
-  function publish(next) {
-    remote = {...copy(next), revision:remote.revision + 1};
-    listeners.forEach(callback => callback(copy(remote)));
+  function commit(edits) {
+    const next = copy(remote), stamps = {}, conflicts = [];
+    for (const edit of edits) {
+      const {field,value,id,base,predecessor} = edit, key = field.replace('hellTimesSec.','');
+      const state = states[key];
+      if (state && state.id === id) continue;
+      if ((state?.rev ?? 1) !== base && (!state || state.id !== predecessor)) {
+        conflicts.push(field); continue;
+      }
+      stamps[key] = {rev:remote.revision+1,id};
+      if (field === 'intervalSec') next.intervalSec = value;
+      else next.hellTimesSec[key] = value;
+    }
+    if (Object.keys(stamps).length) publish(next,stamps);
+    return {revision:remote.revision,conflicts};
   }
-  const client = {
-    async getSpeedCalculatorSettings() { return copy(remote); },
-    async initializeSpeedCalculatorSettings() { throw Error('existing settings must be reused'); },
-    subscribeSpeedCalculatorSettings(callback) {
-      listeners.add(callback);
-      return () => listeners.delete(callback);
+  const session = {
+    profileId:'boundary',
+    async initialize(defaults) {
+      return {slot1:confirmed(),slot2:{...defaults.slot2,revision:1},slot3:{...defaults.slot3,revision:1}};
     },
-    async updateSpeedCalculatorField(field, value) {
-      writes.push([field, value]);
+    subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
+    async commitEdits(id, edits) {
+      assert.equal(id,'slot1');
+      writes.push(...edits.map(({field,value})=>[field,value]));
       if (offline) throw Error('mock offline');
       if (holdNext) {
         holdNext = false;
-        return new Promise(resolve => held.push(() => resolve(commit(field, value))));
+        return new Promise(resolve => held.push(() => resolve(commit(edits))));
       }
-      return commit(field, value);
+      return commit(edits);
     }
   };
+  const client = {getIdentity:async()=>({active:true,profileId:'boundary'}),openSpeedCalculatorSlots:async()=>session};
   return {client, writes, held, publish, read:() => copy(remote),
     offline:value => { offline = value; }, hold:() => { holdNext = true; }};
 }
@@ -61,13 +76,13 @@ async function calculator(t, network, saved = {}) {
   // Wait for JSDOM's own lifecycle before dispatching the calculator's single initialization.
   await new Promise(resolve => window.document.addEventListener('DOMContentLoaded', resolve, {once:true}));
   for (const [key, value] of Object.entries(saved)) window.localStorage.setItem(key, value);
-  let controller;
-  window.MemberSync = {createSpeedCalculatorSync(...args) {
-    controller = createSpeedCalculatorSync(...args);
-    return controller;
-  }};
+  window.setTimeout = setTimeout; window.clearTimeout = clearTimeout;
   const context = dom.getInternalVMContext();
-  vm.runInContext(calculatorScript, context);
+  for (const script of window.document.scripts) {
+    if (!script.src) vm.runInContext(script.textContent,context);
+    else if (script.src.includes('member-sync.js')) window.MemberSync = sync;
+    else if (script.src.includes('speed-slots.js')) vm.runInContext(adapter,context);
+  }
   window.document.dispatchEvent(new window.Event('DOMContentLoaded'));
   window.dispatchEvent(new window.CustomEvent('member-sync-connection', {detail:{ready:true, client:network.client}}));
   await settle();
@@ -79,9 +94,21 @@ async function calculator(t, network, saved = {}) {
   };
   const readState = () => JSON.parse(vm.runInContext('JSON.stringify(state)', context));
   const storage = () => Object.fromEntries(Object.keys(window.localStorage).map(key => [key, window.localStorage.getItem(key)]));
-  const pending = () => JSON.parse(window.localStorage.getItem(pendingKey) || '{}');
+  const outbox = () => Object.keys(window.localStorage).filter(key=>key.startsWith(storePrefix+'pending:slot1:'))
+    .map(key=>({field:key.slice((storePrefix+'pending:slot1:').length).split(':')[0], ...JSON.parse(window.localStorage.getItem(key))}));
+  const pending = () => Object.fromEntries(outbox().filter(entry=>!entry.revision).map(entry=>[entry.field,entry.value]));
+  const savedSlot = () => {
+    const value = JSON.parse(window.localStorage.getItem(storePrefix+'slot1'));
+    assert(value,'v2 cache for the bound profile must exist');
+    for (const {field,value:next} of outbox()) {
+      if (field==='intervalSec') value.intervalSec=next;
+      else value.hellTimesSec[field.slice(13)]=next;
+    }
+    return value;
+  };
   const hide = () => window.dispatchEvent(new window.Event('pagehide'));
-  const close = () => { controller.stop(); window.close(); };
+  let closed=false;
+  const close = () => { if (!closed) { hide(); window.close(); closed=true; } };
   t.after(close);
   const editHellParts = (level, minValue, secValue, activePart = 'seconds') => {
     const minEl = window.document.querySelector('.table-time-input[data-hell="'+level+'"][data-time-part="minutes"]');
@@ -102,7 +129,7 @@ async function calculator(t, network, saved = {}) {
     minutes: window.document.querySelector('.table-time-input[data-hell="'+level+'"][data-time-part="minutes"]').value,
     seconds: window.document.querySelector('.table-time-input[data-hell="'+level+'"][data-time-part="seconds"]').value
   }));
-  return {window, controller, input, readState, storage, pending, hide, close,
+  return {window, savedSlot, outbox, input, readState, storage, pending, hide, close,
     select:level => window.document.querySelector('.hell-card[data-level="'+level+'"]').click(),
     editHell,
     editHellParts,
@@ -126,7 +153,7 @@ test('each comparison HELL writes only its own field when selected and non-selec
       const value = before.hellTimesSec[level] + 7;
       page.editHell(level, value);
       assert.equal(page.readState().comparisonTimes[level], value);
-      assert.equal(JSON.parse(page.storage()[timesKey])[level], value);
+      assert.equal(page.savedSlot().hellTimesSec[level], value);
       assert.equal(page.readState().selectedHell, selection);
       if (selected) {
         assert.equal(page.readState().minutes * 60 + page.readState().seconds, value);
@@ -154,7 +181,7 @@ test('non-selected comparison HELL persists offline and replays on online', asyn
   network.offline(true);
   page.editHell(150, 65);
   assert.equal(page.readState().comparisonTimes[150], 65);
-  assert.equal(JSON.parse(page.storage()[timesKey])[150], 65);
+  assert.equal(page.savedSlot().hellTimesSec[150], 65);
   assert.equal(page.table()[3], 65);
   assert.equal(page.readState().selectedHell, 200);
   await debounce(t); // mock transport rejects; use the existing failure-to-pending path.
@@ -162,6 +189,7 @@ test('non-selected comparison HELL persists offline and replays on online', asyn
   assert.deepEqual(network.read(), before);
   network.offline(false);
   page.window.dispatchEvent(new page.window.Event('online'));
+  t.mock.timers.tick(0);
   await settle();
   const expected = copy(before);
   expected.hellTimesSec[150] = 65;
@@ -198,14 +226,14 @@ test('remote six HELL values and interval update all calculator outputs without 
   network.publish(next);
   const state = page.readState(), doc = page.window.document;
   assert.deepEqual(state.comparisonTimes, next.hellTimesSec);
-  assert.deepEqual(JSON.parse(page.storage()[timesKey]), next.hellTimesSec);
+  assert.deepEqual(page.savedSlot().hellTimesSec, next.hellTimesSec);
   assert.deepEqual(page.table(), levels.map(level => next.hellTimesSec[level]));
   assert.equal(state.minutes, 2);
   assert.equal(state.seconds, 17);
   assert.equal(doc.querySelector('#inputMinutes').value, '2');
   assert.equal(doc.querySelector('#inputSeconds').value, '17');
   assert.equal(state.intervalSec, 5.7);
-  assert.equal(page.storage()[intervalKey], '5.7');
+  assert.equal(page.savedSlot().intervalSec, 5.7);
   assert.equal(doc.querySelector('#inputInterval').value, '5.7');
   assert.equal(doc.querySelector('#intervalDisplay').textContent, '5.7');
   assert.equal(doc.querySelector('#cycleTotalTimeDisplay').textContent, '142.7');
@@ -251,9 +279,8 @@ for (const field of ['hellTimesSec.200', 'intervalSec']) {
       assert.deepEqual(network.writes, [[field, a]], 'A must have started its cloud write');
       assert.equal(network.held.length, 1, 'A must still be in flight');
       edit(b);
-      page.hide(); // B's debounce has not fired; execute actual flushPending -> stop listeners.
-      const saved = page.storage();
-      const localB = field === 'intervalSec' ? Number(saved[intervalKey]) : JSON.parse(saved[timesKey])[200];
+      page.hide(); // B is already durable; pagehide stops the session before debounce.
+      const localB = field === 'intervalSec' ? page.savedSlot().intervalSec : page.savedSlot().hellTimesSec[200];
       assert.equal(localB, b, 'B is initially preserved in normal localStorage');
       const pendingAtHide = page.pending();
       assert.equal(pendingAtHide[field], b, 'pagehide must persist newer B while A is in flight');
@@ -266,17 +293,18 @@ for (const field of ['hellTimesSec.200', 'intervalSec']) {
       page.close();
       network.hold(); // Inspect the cloud-A/local-B state before replay B is allowed to finish.
       const reloaded = await calculator(t, network, savedAfterA);
-      const localValue = () => field === 'intervalSec' ? Number(reloaded.storage()[intervalKey])
-        : JSON.parse(reloaded.storage()[timesKey])[200];
+      const localValue = () => field === 'intervalSec' ? reloaded.savedSlot().intervalSec
+        : reloaded.savedSlot().hellTimesSec[200];
       assert.equal(valueOf(network.read()), a);
       assert.equal(localValue(), b, 'cloud A must not overwrite restored local B');
       assert.equal(reloaded.pending()[field], b, 'B must remain persisted until replay succeeds');
+      t.mock.timers.tick(0); await settle();
       assert.equal(network.held.length, 1);
       network.held.shift()();
       await settle();
       t.diagnostic(JSON.stringify({field, a, b, pendingAtHide, localBeforeReload:localB,
-        localAfterReload:field === 'intervalSec' ? Number(reloaded.storage()[intervalKey])
-          : JSON.parse(reloaded.storage()[timesKey])[200],
+        localAfterReload:field === 'intervalSec' ? reloaded.savedSlot().intervalSec
+          : reloaded.savedSlot().hellTimesSec[200],
         pendingAfterReload:reloaded.pending(), cloudAfterReload:valueOf(network.read()), writes:network.writes}));
       assert.equal(valueOf(network.read()), b, 'latest B must converge through pending/replay after reload');
       assert.equal(localValue(), b);
@@ -285,7 +313,7 @@ for (const field of ['hellTimesSec.200', 'intervalSec']) {
     });
   }
 
-  test('in-flight '+field+' without a newer edit creates no persistent pending', async t => {
+  test('in-flight '+field+' retains exactly one durable edit until receipt', async t => {
     t.mock.timers.enable({apis:['setTimeout']});
     const network = transport(), page = await calculator(t, network);
     const a = field === 'intervalSec' ? 4 : 101;
@@ -295,7 +323,8 @@ for (const field of ['hellTimesSec.200', 'intervalSec']) {
     assert.deepEqual(network.writes, [[field, a]]);
     assert.equal(network.held.length, 1);
     page.hide();
-    assert.deepEqual(page.pending(), {}, 'the already-sent A alone must not be persisted again');
+    assert.deepEqual(page.pending(), {[field]:a});
+    assert.equal(page.outbox().length,1,'pagehide must not enqueue a second copy');
     network.held.shift()();
     await settle();
     assert.deepEqual(page.pending(), {});
@@ -309,12 +338,12 @@ test('new zero edit is rejected and a legacy cloud zero survives reload until co
   page.editHell(200, 0);
   await debounce(t);
   assert.deepEqual(network.writes, []);
-  assert.equal(JSON.parse(page.storage()[timesKey])[200], 90);
+  assert.equal(page.savedSlot().hellTimesSec[200], 90);
   const legacy = network.read();
   legacy.hellTimesSec[200] = 0;
   network.publish(legacy);
   assert.equal(network.read().hellTimesSec[200], 0);
-  assert.equal(JSON.parse(page.storage()[timesKey])[200], 0);
+  assert.equal(page.savedSlot().hellTimesSec[200], 0);
   const saved = page.storage(); page.close();
   const reloaded = await calculator(t, network, saved);
   assert.equal(reloaded.readState().comparisonTimes[200], 0);
@@ -373,6 +402,8 @@ test('time conversion matrix, upper/lower two-way sync, difficulty independence,
     [intervalKey]: '3.5'
   });
   const doc = page.window.document;
+  assert.equal(page.storage()[timesKey], JSON.stringify(legacyTimes));
+  assert.equal(page.storage()[intervalKey], '3.5');
   const rowMin = level => doc.querySelector('.table-time-input[data-hell="'+level+'"][data-time-part="minutes"]');
   const rowSec = level => doc.querySelector('.table-time-input[data-hell="'+level+'"][data-time-part="seconds"]');
 
@@ -408,7 +439,7 @@ test('time conversion matrix, upper/lower two-way sync, difficulty independence,
     assert.equal(doc.querySelector('#totalBattleSeconds').textContent, String(total));
     assert.equal(rowMin(250).value, String(min));
     assert.equal(rowSec(250).value, String(sec));
-    assert.equal(JSON.parse(page.storage()[timesKey])[250], total);
+    assert.equal(page.savedSlot().hellTimesSec[250], total);
   }
   for (const [total, min, sec] of [...cases].reverse()) {
     // Lower -> Upper
@@ -416,7 +447,7 @@ test('time conversion matrix, upper/lower two-way sync, difficulty independence,
     assert.equal(doc.querySelector('#inputMinutes').value, String(min));
     assert.equal(doc.querySelector('#inputSeconds').value, String(sec));
     assert.equal(doc.querySelector('#totalBattleSeconds').textContent, String(total));
-    assert.equal(JSON.parse(page.storage()[timesKey])[250], total);
+    assert.equal(page.savedSlot().hellTimesSec[250], total);
   }
 
   // B. 上下の連動 & 時速計算結果の一致
@@ -456,8 +487,8 @@ test('time conversion matrix, upper/lower two-way sync, difficulty independence,
   assert.equal(page.readState().selectedHell, 250);
   assert.equal(doc.querySelector('#inputMinutes').value, '1');
   assert.equal(doc.querySelector('#inputSeconds').value, '40');
-  assert.equal(JSON.parse(page.storage()[timesKey])[200], 90);
-  assert.equal(JSON.parse(page.storage()[timesKey])[250], 100);
+  assert.equal(page.savedSlot().hellTimesSec[200], 90);
+  assert.equal(page.savedSlot().hellTimesSec[250], 100);
 
   await debounce(t);
   network.writes.length = 0;
@@ -481,7 +512,7 @@ test('time conversion matrix, upper/lower two-way sync, difficulty independence,
     assert.equal(doc.querySelector('#honorHourlyFormatted').textContent, '—');
     assert.equal(doc.querySelector('#btnCopyResult').disabled, true);
     assert.equal(row250Cells[5].querySelector('span').textContent, '—');
-    assert.equal(JSON.parse(page.storage()[timesKey])[250], 100, 'invalid input must not overwrite saved value');
+    assert.equal(page.savedSlot().hellTimesSec[250], 100, 'invalid input must not overwrite saved value');
   }
   await debounce(t);
   assert.deepEqual(network.writes, [], 'invalid inputs must never be synced');
@@ -491,7 +522,7 @@ test('time conversion matrix, upper/lower two-way sync, difficulty independence,
   assert.equal(doc.querySelector('#timeError').hidden, true);
   assert.equal(doc.querySelector('#totalBattleSeconds').textContent, '140');
   assert.equal(doc.querySelector('#btnCopyResult').disabled, false);
-  assert.equal(JSON.parse(page.storage()[timesKey])[250], 140);
+  assert.equal(page.savedSlot().hellTimesSec[250], 140);
   await debounce(t);
   assert.deepEqual(network.writes, [['hellTimesSec.250', 140]]);
 

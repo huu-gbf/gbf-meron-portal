@@ -41,6 +41,8 @@ for(const persisted of [false,true]) test('mock production page restores '+(pers
       const url=new URL(route.request().url());requests.push(url.href);
       if(url.href===production.location.href) return route.fulfill({contentType:'text/html',body:fs.readFileSync('speed-calculator-folder/speed-calculator.html','utf8').replace(/<link[^>]+href="https:\/\/fonts\.[^>]+>/g,'')});
       const name=url.pathname.split('/').pop();
+      if(url.origin===production.location.origin && name==='speed-slots.js')
+        return route.fulfill({contentType:'application/javascript',body:fs.readFileSync('speed-calculator-folder/speed-slots.js','utf8')});
       if(url.origin===production.location.origin && ['member-sync.js','member-sync.css','firebase-config.js','favicon.svg'].includes(name))
         return route.fulfill({contentType:name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'image/svg+xml',body:fs.readFileSync(name,'utf8')});
       return route.abort();
@@ -51,15 +53,30 @@ for(const persisted of [false,true]) test('mock production page restores '+(pers
       const auth={currentUser:user,setPersistence:async()=>{},onAuthStateChanged:cb=>{queueMicrotask(()=>cb(user));return ()=>{};},signInAnonymously:async()=>{calls.push('SIGN_IN');throw Error('forbidden');}};
       const identity={active:true,profileId:'mock-profile',deviceId:'mock-device'};
       const data={schemaVersion:1,hellTimesSec:Object.fromEntries(['90','95','100','150','200','250'].map(k=>[k,10])),intervalSec:1,revision:1,updatedByDeviceId:'mock-device'};
-      class Timestamp {}
+      class Timestamp { isEqual(value) { return value instanceof Timestamp; } }
       data.createdAt=data.updatedAt=new Timestamp();
-      const snap={exists:true,data:()=>data,metadata:{hasPendingWrites:false,fromCache:false}};
-      const ref={get:async()=>snap,onSnapshot:(...args)=>{queueMicrotask(()=>args.find(v=>typeof v==='function')(snap));return ()=>{};}};
-      const db={doc:path=>{calls.push(path);return path.startsWith('memberIdentities/')?{get:async()=>({exists:true,data:()=>identity})}:ref;}};
+      const base='memberProfiles/mock-profile';
+      const documents=new Map([
+        ['memberIdentities/mock-member',identity],
+        [base,{status:'active',createdAt:data.createdAt}],
+        [base+'/devices/mock-device',{status:'active',linkedAt:data.createdAt}],
+        [base+'/settings/speedCalculator',data]
+      ]);
+      const snapshot=path=>({exists:documents.has(path),data:()=>documents.get(path),
+        metadata:{hasPendingWrites:false,fromCache:false}});
+      const db={doc:path=>{calls.push(path);return {path,get:async()=>snapshot(path),
+        onSnapshot:(_options,callback)=>{queueMicrotask(()=>callback(snapshot(path)));return ()=>{};}};},
+      async runTransaction(operation) {
+        const writes=new Map();
+        const result=await operation({get:async ref=>snapshot(ref.path),set:(ref,value)=>writes.set(ref.path,value)});
+        for(const [path,value] of writes) documents.set(path,value);
+        return result;
+      }};
       const forbidden=()=>{throw Error('manager/default auth touched');};
       window.firebase={apps:[{name:'[DEFAULT]',auth:forbidden},{name:'yosen-shared',auth:forbidden}],
         initializeApp:(cfg,name)=>{calls.push(name);const app={name,options:cfg,auth:()=>auth,firestore:()=>db};firebase.apps.push(app);return app;},
-        auth:{Auth:{Persistence:{LOCAL:'local'}}},firestore:{Timestamp}};
+        auth:{Auth:{Persistence:{LOCAL:'local'}}},
+        firestore:{Timestamp,FieldValue:{serverTimestamp:()=>new Timestamp()}}};
       window.fetch=async(url,options)=>{
         calls.push(url);
         if(!url.startsWith('https://meron-ai-api-281908486591.asia-northeast1.run.app/api/member-sync/'))throw Error('unexpected API');
@@ -103,6 +120,8 @@ test('production loads pinned SDK asynchronously and calculator works before SDK
       const url=new URL(route.request().url());
       if(url.href===production.location.href)return route.fulfill({contentType:'text/html',body:fs.readFileSync('speed-calculator-folder/speed-calculator.html','utf8').replace(/<link[^>]+href="https:\/\/fonts\.[^>]+>/g,'')});
       const name=url.pathname.split('/').pop();
+      if(url.origin===production.location.origin && name==='speed-slots.js')
+        return route.fulfill({contentType:'application/javascript',body:fs.readFileSync('speed-calculator-folder/speed-slots.js','utf8')});
       if(url.origin===production.location.origin && ['member-sync.js','firebase-config.js','member-sync.css'].includes(name))
         return route.fulfill({contentType:name.endsWith('.js')?'application/javascript':'text/css',body:fs.readFileSync(name,'utf8')});
       if(url.hostname==='www.gstatic.com'){sdkRequests.push(url.href);await held;}

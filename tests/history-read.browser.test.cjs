@@ -41,7 +41,13 @@ test('history local-first UI, isolated two-device transport, reload/offline and 
       assert(currentId.length > 0); assert.equal(await latest(phone.page),currentId);
       assert.equal(await newBadge(pc.page),true); assert.equal(await newBadge(phone.page),true);
       await until(() => fixture.cloud('history-shared'));
-      await until(async () => (await phone.page.evaluate(() => __historyFixture.listeners.size)) >= 5);
+      for (const [entry, uid] of [[pc,'pc'],[phone,'phone']]) {
+        const profile = 'memberProfiles/history-shared';
+        await entry.page.waitForFunction(expected => {
+          const paths = [...__historyFixture.listeners.values()].map(listener => listener.path);
+          return __historyFixture.authListeners.size >= 1 && expected.every(path => paths.includes(path));
+        }, ['memberIdentities/'+uid, profile, profile+'/devices/device-'+uid, profile+'/settings/historyReadState']);
+      }
       assert.equal(await pc.page.evaluate(() => __historyFixture.authCreates),0);
       assert.equal(await phone.page.evaluate(() => __historyFixture.authCreates),0);
       for (const entry of [pc,phone]) {
@@ -231,7 +237,9 @@ test('history local-first UI, isolated two-device transport, reload/offline and 
         assert(width.scroll <= width.viewport,JSON.stringify(width));
         assert.equal(await entry.page.locator('#historyDetails').count(),1);
         assert.equal(await entry.page.locator('#historyNewBadge').count(),1);
-        assert.equal(await entry.page.locator('[data-member-sync]').count(),0,'index has no new account panel');
+        assert.equal(await entry.page.locator('[data-member-sync]').count(),1);
+        assert.equal(await entry.page.locator('#sec-device-sync [data-member-sync]').count(),1);
+        assert.equal(await entry.page.locator('#sec-history [data-member-sync]').count(),0);
       }
     });
 

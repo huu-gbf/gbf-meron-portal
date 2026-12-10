@@ -6,6 +6,7 @@ Only allowlisted assets are served. No backend.main, ADC or production config.
 import os
 import re
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 
@@ -41,7 +42,14 @@ globalThis.MEMBER_SYNC_LOCAL={apiBase:'/api/member-sync',firebaseConfig:{
 
 @app.get("/speed-calculator-folder/speed-calculator.html")
 def calculator():
-    html = (ROOT / "speed-calculator-folder/speed-calculator.html").read_text(encoding="utf-8")
+    name = "speed-calculator-folder/speed-calculator.html"
+    if os.environ.get("MEMBER_SYNC_TEST_V1") == "1":
+        html = subprocess.check_output(
+            ["git", "show", f"e5898668ee1bfb775d8fd9d10d4876a6899978a4:{name}"],
+            cwd=ROOT, encoding="utf-8",
+        )
+    else:
+        html = (ROOT / name).read_text(encoding="utf-8")
     html = re.sub(r'<link[^>]+href="https://fonts\.[^>]+>', '', html)
     html = html.replace('<script src="../firebase-config.js"></script>', '')
     return HTMLResponse(html.replace('<head>', '<head>' + SETUP), headers={"Cache-Control": "no-store"})
@@ -52,6 +60,11 @@ def sdk(name: str):
     if name not in ["firebase-" + part + "-compat.js" for part in ("app", "auth", "firestore")]:
         return Response(status_code=404)
     return FileResponse(ROOT / "node_modules/firebase" / name, media_type="application/javascript")
+
+
+@app.get("/speed-calculator-folder/speed-slots.js")
+def speed_slots():
+    return FileResponse(ROOT / "speed-calculator-folder/speed-slots.js", media_type="application/javascript")
 
 
 @app.get("/{name}")

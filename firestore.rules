@@ -140,6 +140,91 @@ service cloud.firestore {
         allow read: if memberOwnsProfile(profileId);
         allow write: if false;
       }
+      match /speedRecords/{recordDocId} {
+        function recordDevice() {
+          return get(/databases/$(database)/documents/memberIdentities/$(request.auth.uid)).data.deviceId;
+        }
+        function recordMember() {
+          let identity = get(/databases/$(database)/documents/memberIdentities/$(request.auth.uid)).data;
+          return identity.active == true && identity.profileId == profileId
+            && get(/databases/$(database)/documents/memberProfiles/$(profileId)).data.status == 'active'
+            && get(/databases/$(database)/documents/memberProfiles/$(profileId)/devices/$(identity.deviceId)).data.status == 'active';
+        }
+        // Base honor belongs to a difficulty and is shared by all three slots.
+        function validBaseHonor(base) {
+          return base is int && base > 0 && base <= 1000000000;
+        }
+        function validRecordRow(row, interval, base) {
+          let battle = row[0];
+          let cycle = battle + interval;
+          return row.size() == 4 && battle is int && battle >= 0 && battle <= 3599
+            && (battle == 0 ? row[1] == null && row[2] == null && row[3] == null
+              : row[1] == cycle && row[3] == 3600.0 / cycle && row[2] == row[3] * base);
+        }
+        function validRecordSlot(slot, base) {
+          let i = slot.intervalSec;
+          let r = slot.levels;
+          return slot.keys().size() == 3 && r.keys().size() == 6
+            && slot.name.matches('^[^\\x{0000}-\\x{001F}\\x{007F}-\\x{009F}\\x{2028}\\x{2029}]{1,24}$')
+            && !slot.name.matches('^[\\x{0020}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]*$')
+            && i is number && i >= 0 && i <= 15 && i == int(i * 10 + 0.5) / 10.0
+            && validRecordRow(r['90'], i, base['90']) && validRecordRow(r['95'], i, base['95'])
+            && validRecordRow(r['100'], i, base['100']) && validRecordRow(r['150'], i, base['150'])
+            && validRecordRow(r['200'], i, base['200']) && validRecordRow(r['250'], i, base['250']);
+        }
+        function validRecord(record) {
+          let base = record.baseHonor;
+          return record.keys().size() == 6 && record.id == recordDocId && record.round is int
+            && record.round == int(recordDocId) && record.element in ['fire','water','earth','wind','light','dark']
+            && record.recordedAt is int && record.recordedAt > 0 && record.recordedAt <= 253402300799999
+            && base.keys().size() == 6 && validBaseHonor(base['90']) && validBaseHonor(base['95'])
+            && validBaseHonor(base['100']) && validBaseHonor(base['150']) && validBaseHonor(base['200'])
+            && validBaseHonor(base['250']) && validRecordSlot(record.slot1, base);
+        }
+        function recordPath(id) {
+          return /databases/$(database)/documents/memberProfiles/$(profileId)/speedRecords/$(id);
+        }
+        function validRecordEnvelope(d) {
+          return d.schemaVersion is int && d.schemaVersion == 1 && d.operationId.matches('^[a-f0-9]{32}$')
+            && d.revision is int && d.revision >= 1 && d.revision <= 9007199254740991
+            && d.updatedAt == request.time && d.updatedByDeviceId == recordDevice();
+        }
+        // All three fixed documents must be written in the same commit with
+        // the same operation and revision. A tombstone clears all slot data.
+        function validPartAfter(id, root) {
+          let part = getAfter(recordPath(recordDocId + id)).data;
+          return part.revision == root.revision && part.operationId == root.operationId
+            && ((root.record == null) == (part.slot == null));
+        }
+        function validRecordWrite(d) {
+          return d.keys().size() == 6 && validRecordEnvelope(d)
+            && (d.record == null || validRecord(d.record))
+            && validPartAfter('-slot2', d) && validPartAfter('-slot3', d);
+        }
+        function validPartWrite(d) {
+          let root = getAfter(recordPath(d.roundId)).data;
+          return d.keys().size() == 7 && validRecordEnvelope(d)
+            && d.roundId.matches('^[1-9][0-9]{0,3}$')
+            && (recordDocId == d.roundId + '-slot2' || recordDocId == d.roundId + '-slot3')
+            && d.revision == root.revision && d.operationId == root.operationId && root.updatedAt == request.time
+            && (root.record == null ? d.slot == null : validRecordSlot(d.slot, root.record.baseHonor));
+        }
+        function validNewRecord(d) {
+          return recordDocId.matches('^[1-9][0-9]{0,3}$')
+            ? d.record != null && validRecordWrite(d) : validPartWrite(d);
+        }
+        function validRecordUpdate(d) {
+          return recordDocId.matches('^[1-9][0-9]{0,3}$')
+            ? (d.record != null || resource.data.record != null) && validRecordWrite(d) : validPartWrite(d);
+        }
+        allow get, list: if request.auth != null && recordMember();
+        allow create: if request.auth != null && recordMember() && request.resource.data.revision == 1
+          && validNewRecord(request.resource.data);
+        allow update: if request.auth != null && recordMember() && request.resource.data.revision == resource.data.revision + 1
+          && request.resource.data.operationId != resource.data.operationId
+          && validRecordUpdate(request.resource.data);
+        allow delete: if false;
+      }
       match /settings/speedCalculator {
         function hellSeconds(v) { return v is int && v >= 0 && v <= 3599; }
         function validSpeedSettings(d) {
@@ -171,6 +256,91 @@ service cloud.firestore {
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.revision == resource.data.revision + 1
           && request.resource.data.updatedAt == request.time;
+      }
+      match /settings/{slotId} {
+        function speedSlotId() {
+          return slotId in ['speedCalculatorSlot1','speedCalculatorSlot2','speedCalculatorSlot3'];
+        }
+        function slotDeviceId() {
+          return get(/databases/$(database)/documents/memberIdentities/$(request.auth.uid)).data.deviceId;
+        }
+        function speedSlotMember() {
+          return memberOwnsProfile(profileId) && slotDeviceId() is string
+            && get(/databases/$(database)/documents/memberProfiles/$(profileId)/devices/$(slotDeviceId())).data.status == 'active';
+        }
+        function speedSlotPath(id) {
+          return /databases/$(database)/documents/memberProfiles/$(profileId)/settings/$(id);
+        }
+        function speedSlotInitializesTogether() {
+          return !exists(speedSlotPath('speedCalculatorSlot1'))
+            && existsAfter(speedSlotPath('speedCalculatorSlot1'))
+            && existsAfter(speedSlotPath('speedCalculatorSlot2'))
+            && existsAfter(speedSlotPath('speedCalculatorSlot3'));
+        }
+        function validSlotTime(level, v) {
+          return v is int && v >= 0 && v <= 3599
+            && (v > 0 || (slotId == 'speedCalculatorSlot1'
+              && (resource == null || resource.data.hellTimesSec[level] == 0)));
+        }
+        function validSlotName(name) {
+          // Match the client's Unicode code-point bound and whitespace checks.
+          return name is string
+            && name.matches('^[^\\x{0000}-\\x{001F}\\x{007F}-\\x{009F}\\x{2028}\\x{2029}]{1,24}$')
+            && !name.matches('^[\\x{0020}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]*$');
+        }
+        // Unchanged entries are immutable. Each touched field gets one bounded
+        // receipt at this document revision.
+        function validStamp(changed, next, key, same, revision) {
+          return same ? !(key in changed) : (next[key].keys().size() == 2
+            && next[key].rev is int && next[key].rev == revision
+            && next[key].id.matches('^[a-f0-9]{32}$'));
+        }
+        function validSlotUpdate(old, d) {
+          let prev = old.get('fieldStates', {});
+          let next = d.fieldStates;
+          let changed = next.diff(prev).affectedKeys();
+          let t = d.hellTimesSec;
+          let o = old.hellTimesSec;
+          let r = d.revision;
+          return next != prev && d.fieldBase == old.get('fieldBase', old.revision)
+            && next.keys().hasOnly(['name','intervalSec','90','95','100','150','200','250'])
+            && validStamp(changed,next,'name',d.name == old.name,r)
+            && validStamp(changed,next,'intervalSec',d.intervalSec == old.intervalSec,r)
+            && validStamp(changed,next,'90',t['90'] == o['90'],r)
+            && validStamp(changed,next,'95',t['95'] == o['95'],r)
+            && validStamp(changed,next,'100',t['100'] == o['100'],r)
+            && validStamp(changed,next,'150',t['150'] == o['150'],r)
+            && validStamp(changed,next,'200',t['200'] == o['200'],r)
+            && validStamp(changed,next,'250',t['250'] == o['250'],r);
+        }
+        function validSpeedSlot(d) {
+          let fields = ['schemaVersion','fieldBase','fieldStates','name','hellTimesSec','intervalSec','revision','createdAt','updatedAt','updatedByDeviceId'];
+          let levels = ['90','95','100','150','200','250'];
+          let times = d.hellTimesSec;
+          return d.keys().hasOnly(fields)
+            && d.schemaVersion is int && d.schemaVersion == 1
+            && d.fieldBase is int && d.fieldStates is map && validSlotName(d.name) && times is map
+            && times.keys().hasOnly(levels)
+            && validSlotTime('90', times['90']) && validSlotTime('95', times['95'])
+            && validSlotTime('100', times['100']) && validSlotTime('150', times['150'])
+            && validSlotTime('200', times['200']) && validSlotTime('250', times['250'])
+            && d.intervalSec is number && d.intervalSec >= 0 && d.intervalSec <= 15
+            && d.intervalSec == int(d.intervalSec * 10 + 0.5) / 10.0
+            && d.revision is int && d.revision >= 1 && d.revision <= 9007199254740991
+            && d.createdAt is timestamp && d.updatedAt is timestamp && d.updatedAt == request.time
+            && d.updatedByDeviceId is string && d.updatedByDeviceId == slotDeviceId();
+        }
+        allow get: if speedSlotId() && speedSlotMember();
+        allow list, delete: if false;
+        allow create: if speedSlotId() && speedSlotMember() && validSpeedSlot(request.resource.data)
+          && request.resource.data.revision == 1 && request.resource.data.createdAt == request.time
+          && request.resource.data.fieldBase == 1 && request.resource.data.fieldStates == {}
+          && speedSlotInitializesTogether();
+        allow update: if speedSlotId() && speedSlotMember() && validSpeedSlot(request.resource.data)
+          && exists(speedSlotPath('speedCalculatorSlot1'))
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.revision == resource.data.revision + 1
+          && validSlotUpdate(resource.data, request.resource.data);
       }
       match /settings/historyReadState {
         // History additionally requires the identity's current device to be active.

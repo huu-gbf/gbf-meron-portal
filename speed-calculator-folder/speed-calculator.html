@@ -1075,6 +1075,52 @@ input[type=number] {
 }
 .btn-copy:disabled { opacity: 0.55; cursor: default; }
 
+.slot-controls { margin-bottom: 16px; }
+.slot-tab-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.slot-tab {
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.slot-tab[aria-selected="true"] {
+  border-color: var(--gold-primary);
+  background: rgba(245, 200, 66, 0.08);
+  color: var(--gold-light);
+  font-weight: 700;
+}
+.slot-name-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; }
+.slot-name-row label { color: var(--text-muted); font-size: 0.85rem; }
+#slotName {
+  width: min(100%, 24rem);
+  min-height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: rgba(15, 23, 42, 0.9);
+  color: inherit;
+  font: inherit;
+}
+#slotName[aria-invalid="true"] { border-color: #fda4af; }
+.slot-storage-status { margin-top: 8px; }
+#slotStorageSwitch { margin-top: 8px; }
+.slot-comparison { table-layout: fixed; }
+.slot-comparison :is(th, td) { text-align: center; overflow-wrap: anywhere; }
+.slot-comparison th { white-space: normal; }
+.slot-comparison tr > :first-child { width: 20%; }
+.slot-comparison td { color: var(--gold-light); font-family: var(--font-numbers); font-weight: 700; }
+.slot-comparison td.slot-fastest {
+  background: rgba(245, 200, 66, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(245, 200, 66, 0.7);
+  color: #fff2ba;
+  font-weight: 900;
+}
+
 @media (max-width: 600px) {
   .app-container { padding-inline: 12px; }
   .glass-card { padding: 16px; }
@@ -1084,7 +1130,43 @@ input[type=number] {
   .speed-main-num { font-size: clamp(2rem, 9vw, 3.5rem); }
   .metric-box { padding: 10px; gap: 6px; }
   .chip, .table-time-input { min-height: 32px; }
+  .slot-comparison :is(th, td) { padding: 9px 4px; font-size: 0.75rem; }
+  #slotName { font-size: 16px; }
 }
+
+.speed-records { margin-top: 12px; }
+.speed-records .section-desc { margin-top: 0; }
+#speedRecordTarget { margin: 0; }
+.speed-record-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block: 8px; }
+.speed-record-actions[hidden] { display: none; }
+.speed-record-actions button { min-height: 40px; }
+#saveSpeedRecord, #speedRecordConfirmValue { border-color: var(--gold-primary); color: var(--gold-light); }
+.speed-record-list { display: grid; gap: 8px; }
+.speed-record-entry {
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  padding: 8px;
+}
+.speed-record-header { position: relative; }
+.speed-record-header > button { position: absolute; top: 0; right: 0; }
+.speed-record-header summary { min-height: 44px; cursor: pointer; padding: 6px 70px 6px 4px; }
+.speed-record-header time { display: block; color: var(--text-muted); font-size: .8rem; }
+.speed-record-entry .speed-record-table { margin-top: 6px; }
+.speed-record-table td span, .speed-record-table th small { display: block; }
+.speed-record-table .record-time { color: #f1f5f9; }
+.speed-record-table .record-clears { color: #7dd3fc; }
+.speed-record-table small { color: var(--text-muted); font-weight: 400; }
+#speedRecordDialog {
+  max-width: min(30rem, calc(100% - 32px));
+  margin: auto;
+  color: #f1f5f9;
+  background: #151b2b;
+  border: 1px solid var(--gold-dark);
+  border-radius: 12px;
+  padding: 20px;
+}
+#speedRecordDialog::backdrop { background: rgba(0, 0, 0, .65); }
+
 @media (max-width: 430px) {
   .metrics-grid { grid-template-columns: 1fr; }
 }
@@ -1119,11 +1201,27 @@ input[type=number] {
       <p class="app-subtitle">HELL難易度と討伐秒数から、貢献度時速・周回数・消費素材・目標達成時間をリアルタイム算出</p>
     </header>
     <aside class="member-sync member-sync-summary" data-member-sync data-member-sync-status-only aria-label="端末同期">
-      <p>端末同期：<span data-sync="status" role="status">未設定</span> <span data-sync="notice" role="status"></span></p>
+      <p>端末同期：<span data-sync="status" role="status">未設定</span><span id="slotSyncUnavailable" role="status" hidden>周回設定の同期停止中</span> <span data-sync="notice" role="status"></span></p>
       <p>端末同期の設定・管理は<a href="../index.html#sec-device-sync">TOPページの端末同期</a>から行えます。</p>
       <p data-sync="message" role="status" aria-live="polite"></p>
     </aside>
 
+    <section class="glass-card slot-controls" aria-label="周回設定">
+      <div class="slot-tab-list" role="tablist" aria-label="周回設定の切り替え">
+        <button class="slot-tab" id="tab-slot1" type="button" role="tab" aria-controls="slotPanel" aria-selected="true" data-slot="slot1">設定1</button>
+        <button class="slot-tab" id="tab-slot2" type="button" role="tab" aria-controls="slotPanel" aria-selected="false" tabindex="-1" data-slot="slot2">設定2</button>
+        <button class="slot-tab" id="tab-slot3" type="button" role="tab" aria-controls="slotPanel" aria-selected="false" tabindex="-1" data-slot="slot3">設定3</button>
+      </div>
+      <div class="slot-name-row">
+        <label for="slotName">設定名</label>
+        <input id="slotName" type="text" value="設定1" autocomplete="off" aria-describedby="slotNameError">
+        <span id="slotNameError" class="input-error" role="status" hidden></span>
+      </div>
+      <p id="slotStorageStatus" class="section-desc slot-storage-status" role="status" hidden></p>
+      <button id="slotStorageSwitch" class="slot-tab" type="button" hidden></button>
+    </section>
+
+    <div id="slotPanel" role="tabpanel" aria-labelledby="tab-slot1">
     <!-- Main Grid -->
     <main class="main-layout">
       <!-- Left Column: Input Settings -->
@@ -1379,6 +1477,7 @@ input[type=number] {
         </div>
       </section>
     </main>
+    </div>
 
     <!-- Bottom Section: Comparison Matrix Across All HELLs -->
     <section class="glass-card comparison-section">
@@ -1410,6 +1509,44 @@ input[type=number] {
       </div>
     </section>
 
+    <section class="glass-card comparison-section" aria-labelledby="slotComparisonTitle">
+      <div class="panel-header">
+        <div class="panel-icon" aria-hidden="true">⚖️</div>
+        <div>
+          <h2 id="slotComparisonTitle">3設定の貢献度時速比較</h2>
+          <p class="section-desc" id="slotComparisonDescription">各設定の討伐時間と硬直時間から計算したシミュレーション（pt/h）です。</p>
+        </div>
+      </div>
+      <table class="comparison-table slot-comparison" aria-labelledby="slotComparisonTitle" aria-describedby="slotComparisonDescription">
+        <thead><tr id="slotComparisonHead"><th scope="col">難易度</th></tr></thead>
+        <tbody id="slotComparisonBody"></tbody>
+      </table>
+    </section>
+
+
+    <section class="glass-card speed-records" aria-labelledby="speedRecordTitle">
+      <div class="speed-record-actions">
+        <button id="saveSpeedRecord" class="slot-tab" type="button" disabled>3設定の周回効率をまとめて記録</button>
+        <p id="speedRecordTarget" class="section-desc"></p>
+      </div>
+      <p id="speedRecordStatus" class="section-desc" role="status"></p>
+      <h2 id="speedRecordTitle">周回効率の記録履歴</h2>
+      <p class="section-desc">保存時点の周回効率を表示します。周回数は硬直時間を含む理論値です。</p>
+      <div class="speed-record-actions" id="speedRecordScope" hidden>
+        <button id="switchSpeedRecordScope" class="slot-tab" type="button"></button>
+      </div>
+      <div id="speedRecordList" class="speed-record-list"></div>
+      <dialog id="speedRecordDialog" aria-labelledby="speedRecordQuestion">
+        <form method="dialog">
+          <p id="speedRecordQuestion"></p>
+          <div class="speed-record-actions">
+            <button class="slot-tab" type="submit" value="cancel" autofocus>キャンセル</button>
+            <button id="speedRecordConfirmValue" class="slot-tab" type="submit" value="confirm"></button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+
     <!-- Footer -->
     <footer class="app-footer">
       <p>グランブルーファンタジー非公式ツール | 基準貢献度: 90HELL(31万), 95HELL(91万), 100HELL(268万), 150HELL(410万), 200HELL(2,000万), 250HELL(7,500万)</p>
@@ -1419,6 +1556,617 @@ input[type=number] {
   <!-- Toast Notification for Copy -->
   <div id="toast" class="toast">クリップボードにコピーしました！</div>
 
+  <script id="speed-slot-local">
+/* Durable local settings and the member-sync connection for this calculator. */
+(function (root) {
+  'use strict';
+  const prefix = 'gbf_unf_speed_calc_v2:';
+  const localBase = prefix + 'local';
+  const bindingKey = prefix + 'membership';
+  const firstProfileKey = prefix + 'firstProfile';
+  const oldTimesKey = 'gbf_unf_speed_calc_times';
+  const oldIntervalKey = 'gbf_unf_speed_calc_interval';
+  const oldPendingKey = 'gbf_unf_speed_calc_sync_pending';
+  const profileBase = profile => prefix + 'profile:' + profile;
+  const validProfileId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+
+  const nameLimit = 24;
+  const getField = (slot, field) => field.startsWith('hellTimesSec.')
+    ? slot?.hellTimesSec?.[field.slice(13)] : slot?.[field];
+  function valid(field, value, legacy = false) {
+    if (field === 'name') return typeof value === 'string' && value.trim() !== '' && [...value].length <= nameLimit
+      && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|[\ud800-\udfff]/u.test(value);
+    if (field === 'intervalSec') return Number.isFinite(value) && value >= 0 && value <= 15
+      && Math.round(value * 10) / 10 === value;
+    return /^hellTimesSec\.(90|95|100|150|200|250)$/.test(field)
+      && Number.isInteger(value) && value >= (legacy ? 0 : 1) && value <= 3599;
+  }
+  function create(defaults, onChange, scope = root) {
+    const ids = Object.keys(defaults);
+    const fields = ['name', 'intervalSec', ...Object.keys(defaults.slot1.hellTimesSec).map(level => 'hellTimesSec.' + level)];
+    const volatile = new Map();
+    let activeProfile = null, showLocal = false, initialized = false, unavailable = false, localCopy = false, storageFailed = false;
+    let suspended = false;
+    let client, session, unsubscribe, generation = 0, temporaryId = 0, starting, timer;
+
+    function read(key) {
+      if (volatile.has(key)) return volatile.get(key);
+      try { return JSON.parse(scope.localStorage.getItem(key)); }
+      catch { return null; }
+    }
+    function write(key, value) {
+      try {
+        scope.localStorage.setItem(key, JSON.stringify(value));
+        volatile.delete(key);
+        return true;
+      } catch {
+        storageFailed = true;
+        volatile.set(key, value);
+        return false;
+      }
+    }
+    function remove(key) {
+      try {
+        scope.localStorage.removeItem(key);
+        volatile.delete(key);
+      } catch { volatile.set(key, null); }
+    }
+    function keys(base) {
+      const found = new Set(volatile.keys());
+      try {
+        const storage = scope.localStorage;
+        for (let index = 0; index < storage.length; index++) found.add(storage.key(index));
+      } catch {}
+      return [...found].filter(key => key?.startsWith(base)).sort();
+    }
+    function lock(name, operation) {
+      return scope.navigator.locks ? scope.navigator.locks.request(prefix + name, operation) : operation();
+    }
+    function projection(id, ...sources) {
+      const value = {...defaults[id], hellTimesSec: {...defaults[id].hellTimesSec}};
+      for (const source of sources) {
+        for (const field of fields) {
+          const next = getField(source, field);
+          if (valid(field, next, id === 'slot1')) setField(value, field, next);
+        }
+      }
+      return value;
+    }
+    function setField(slot, field, value) {
+      if (field.startsWith('hellTimesSec.')) slot.hellTimesSec[field.slice(13)] = value;
+      else slot[field] = value;
+    }
+    const cached = (profile, id) => read(profileBase(profile) + ':' + id);
+    const pendingPrefix = (profile, id) => profileBase(profile) + ':pending:' + id + ':';
+    function pending(profile, id) {
+      const base = pendingPrefix(profile, id);
+      return keys(base).flatMap(key => {
+        const entry = read(key);
+        const field = key.slice(base.length).split(':')[0];
+        if (!entry || !valid(field, entry.value)) return [];
+        const revision = Number.isSafeInteger(entry.revision) && entry.revision > 0 ? entry.revision : undefined;
+        return [{...entry, key, field, revision}];
+      });
+    }
+    function standalone(id) {
+      const migrated = read(localBase)?.slots?.[id];
+      const slot = projection(id, migrated);
+      if (id === 'slot1') for (const [field, value] of Object.entries(unresolved())) setField(slot, field, value);
+      for (const field of fields) {
+        const value = read(localBase + ':' + id + ':' + field);
+        if (valid(field, value)) setField(slot, field, value);
+      }
+      return slot;
+    }
+    function visible(id) {
+      if (!activeProfile || showLocal) return standalone(id);
+      const saved = cached(activeProfile, id);
+      const slot = projection(id, saved);
+      for (const entry of pending(activeProfile, id)) {
+        if (!entry.conflict && (!entry.revision || entry.revision > (saved?.revision ?? 0))) setField(slot, entry.field, entry.value);
+      }
+      return slot;
+    }
+    const allSlots = readSlot => Object.fromEntries(ids.map(id => [id, readSlot(id)]));
+    function legacyValues() {
+      return Object.fromEntries(Object.entries(read(oldPendingKey) || {}).filter(([field, value]) =>
+        field !== 'name' && valid(field, value, true)));
+    }
+    function unresolved() {
+      const local = read(localBase);
+      // Earlier v2 snapshots did not record provenance. Only slot 1's legacy
+      // numeric fields could have come from the unaddressed queue.
+      const imported = {};
+      for (const field of fields) {
+        if (field === 'name') continue;
+        // Independent field keys survive simultaneous first opens without Web Locks.
+        const held = read(localBase + ':unresolved:slot1:' + field);
+        const snapshot = local?.unresolved === undefined
+          ? getField(local?.slots?.slot1, field) : local.unresolved?.[field];
+        if (valid(field, held, true)) imported[field] = held;
+        else if (valid(field, snapshot, true)) imported[field] = snapshot;
+      }
+      return imported;
+    }
+    function render() {
+      const imported = unresolved(), legacy = legacyValues();
+      const legacyPending = Object.keys(imported).length > 0 || Object.keys(legacy).length > 0;
+      const conflicts = activeProfile && !showLocal ? ids.flatMap(id => pending(activeProfile, id)
+        .filter(entry => entry.conflict).map(entry => ({slot: id, field: entry.field, value: entry.value}))) : [];
+      onChange(allSlots(visible), {showLocal, legacyPending, imported, legacy, conflicts, unavailable,
+        storageFailed, syncWaiting: !!client && !session, view: showLocal ? null : activeProfile,
+        canShowLocal: !!activeProfile && (legacyPending || localCopy || showLocal)});
+    }
+    function initializeLocal() {
+      return lock('migration', () => {
+        if (read(localBase)?.schemaVersion !== 2) {
+          const oldTimes = read(oldTimesKey) || {};
+          const times = Object.fromEntries(Object.keys(defaults.slot1.hellTimesSec).flatMap(level => {
+            if (!Object.hasOwn(oldTimes, level)) return [];
+            const time = oldTimes[level];
+            return [[level, valid('hellTimesSec.' + level, time, true) ? time : 0]];
+          }));
+          let intervalSec;
+          try {
+            const raw = scope.localStorage.getItem(oldIntervalKey);
+            if (raw?.trim()) intervalSec = Number(raw);
+          } catch {}
+          const slots = allSlots(id => projection(id));
+          slots.slot1 = projection('slot1', {hellTimesSec: times, intervalSec});
+          // The v1 queue never recorded a destination. Keep it and its local
+          // projection intact, including when this browser joins a profile later.
+          const imported = legacyValues();
+          for (const [field, value] of Object.entries(imported)) {
+            write(localBase + ':unresolved:slot1:' + field, value);
+            setField(slots.slot1, field, value);
+          }
+          write(localBase, {schemaVersion: 2, slots, unresolved: imported});
+        }
+        initialized = true;
+        localCopy = keys(localBase + ':').length > 0
+          || fields.some(field => getField(standalone('slot1'), field) !== getField(defaults.slot1, field));
+        const savedProfile = read(bindingKey);
+        if (validProfileId(savedProfile) && ids.every(id => cached(savedProfile, id))) activeProfile = savedProfile;
+        render();
+      });
+    }
+
+    function change(id, field, value) {
+      if (!ids.includes(id) || !valid(field, value) || (getField(visible(id), field) === value
+          && !(activeProfile && !showLocal && pending(activeProfile, id).some(entry => entry.field === field && entry.conflict)))) return;
+      if (!activeProfile || showLocal) {
+        write(localBase + ':' + id + ':' + field, value);
+        localCopy = true;
+      } else {
+        const base = pendingPrefix(activeProfile, id);
+        const older = keys(base + field + ':');
+        const editId = Array.from(scope.crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+        const saved = cached(activeProfile, id);
+        const state = saved?.fieldStates?.[field.replace('hellTimesSec.', '')];
+        const previous = older.length ? read(older[older.length - 1]) : null;
+        const baseRevision = state?.rev ?? saved?.fieldBase ?? saved?.revision;
+        const predecessor = previous?.conflict ? undefined : previous?.attempted ? previous.id : previous?.predecessor;
+        const order = Date.now().toString(36).padStart(10, '0') + '-' + (++temporaryId).toString(36).padStart(6, '0');
+        const durable = write(base + field + ':' + order + '-' + editId, {value, id: editId, base: baseRevision, predecessor});
+        // Write the new entry before dropping earlier entries. Acknowledging an
+        // in-flight edit cannot erase a newer edit made in another tab.
+        if (durable) older.forEach(remove);
+        schedule(800);
+      }
+      render();
+    }
+    function remember(profile, id, settings) {
+      const saved = cached(profile, id);
+      if (settings.revision > (saved?.revision ?? 0)) {
+        write(profileBase(profile) + ':' + id, {...projection(id, settings), revision: settings.revision,
+          fieldBase: settings.fieldBase ?? settings.revision, fieldStates: settings.fieldStates ?? {}});
+      }
+      const revision = cached(profile, id)?.revision;
+      for (const entry of pending(profile, id)) {
+        const receipt = settings.fieldStates?.[entry.field.replace('hellTimesSec.', '')];
+        const confirmed = entry.attempted && receipt && receipt.id === entry.id
+          && getField(settings, entry.field) === entry.value;
+        if (confirmed || (entry.revision && entry.revision <= revision)) remove(entry.key);
+      }
+    }
+    function schedule(delay) {
+      clearTimeout(timer);
+      if (!client || suspended) return;
+      timer = setTimeout(() => {
+        if (session) drain();
+        else start();
+      }, delay);
+    }
+    async function drain() {
+      const current = session;
+      if (!current) return;
+      const profile = current.profileId;
+      try {
+        await lock('send:' + profile, async () => {
+          for (const id of ids) {
+            if (current !== session) return;
+            const entries = pending(profile, id).filter(entry => !entry.revision && !entry.conflict);
+            const send = [], selectedFields = new Set();
+            for (const entry of entries) {
+              if (selectedFields.has(entry.field)) continue;
+              selectedFields.add(entry.field);
+              if (!/^[a-f0-9]{32}$/.test(entry.id) || !Number.isSafeInteger(entry.base) || entry.base < 1
+                  || (entry.predecessor !== undefined && !/^[a-f0-9]{32}$/.test(entry.predecessor))) {
+                write(entry.key, {...read(entry.key), conflict: true});
+              } else if (entry.attempted || write(entry.key, {...read(entry.key), attempted: true})) {
+                send.push(entry);
+              }
+            }
+            if (!send.length) { if (entries.length) render(); continue; }
+            const {revision, conflicts} = await current.commitEdits(id, send);
+            for (const entry of send) {
+              const stored = read(entry.key);
+              if (!stored) continue;
+              if (conflicts.includes(entry.field)) write(entry.key, {...stored, conflict: true});
+              else if (revision <= cached(profile, id)?.revision) remove(entry.key);
+              else write(entry.key, {...stored, revision});
+            }
+            if (current === session) {
+              render();
+              if (entries.length > selectedFields.size) schedule(0);
+            }
+          }
+        });
+      } catch {
+        if (current === session) schedule(2500);
+      }
+    }
+    function resetSession() {
+      generation++;
+      clearTimeout(timer);
+      unsubscribe?.();
+      unsubscribe = session = starting = undefined;
+    }
+    function start() {
+      if (suspended || !initialized || !client || session || starting) return;
+      const epoch = generation;
+      const member = client;
+      starting = Promise.resolve().then(async () => {
+        try {
+          const identity = await member.getIdentity();
+          if (epoch !== generation) return;
+          if (identity?.active !== true) return;
+          const connected = await member.openSpeedCalculatorSlots(identity);
+          if (!['commitEdits', 'initialize', 'subscribe'].every(method => typeof connected?.[method] === 'function')) {
+            throw new Error('INCOMPATIBLE_SLOT_SYNC');
+          }
+          if (epoch !== generation) return;
+          await lock('bind', async () => {
+            if (epoch !== generation) return;
+            const profile = connected.profileId;
+            const owner = read(firstProfileKey);
+            // Only the profile founder can seed an empty profile. Unscoped v1
+            // pending data never enters a new cloud document.
+            let seed;
+            if (!storageFailed && (!owner || owner === profile)) {
+              seed = allSlots(standalone);
+              for (const field of new Set([...Object.keys(unresolved()), ...Object.keys(legacyValues())])) {
+                setField(seed.slot1, field, getField(defaults.slot1, field));
+              }
+            }
+            const settings = await connected.initialize(defaults, seed);
+            if (epoch !== generation) return;
+            await lock('cache:' + profile, () => {
+              if (epoch === generation) for (const id of ids) remember(profile, id, settings[id]);
+            });
+            if (epoch !== generation) return;
+            if (!owner) write(firstProfileKey, profile);
+            write(bindingKey, profile);
+            if (activeProfile !== profile) showLocal = false;
+            activeProfile = profile;
+            const reconnect = () => {
+              if (epoch !== generation) return;
+              resetSession();
+              unavailable = true;
+              render();
+              schedule(2500);
+            };
+            const stop = connected.subscribe((id, data) => {
+              Promise.resolve(lock('cache:' + profile, () => {
+                if (epoch !== generation) return;
+                remember(profile, id, data);
+                render();
+                if (pending(profile, id).some(entry => !entry.revision && !entry.conflict)) schedule(800);
+              })).catch(reconnect);
+            }, reconnect);
+            if (typeof stop !== 'function') throw new Error('INVALID_SLOT_SUBSCRIPTION');
+            if (epoch !== generation) { stop(); return; }
+            unsubscribe = stop;
+            session = connected;
+            unavailable = false;
+            render();
+            schedule(0);
+          });
+        } catch {
+          if (epoch === generation) { unavailable = true; render(); schedule(2500); }
+        } finally {
+          if (epoch === generation) starting = undefined;
+        }
+      });
+    }
+
+    return Object.freeze({initializeLocal, change,
+      connect(member, disabled = false) {
+        unavailable = disabled;
+        if (client !== member) resetSession();
+        client = member;
+        render();
+        if (client) start();
+      },
+      pause() { suspended = true; resetSession(); },
+      resume() { suspended = false; if (session) schedule(0); else start(); },
+      storageChanged(key) {
+        if (key?.startsWith(localBase + ':')) localCopy = true;
+        if (!key || key === oldPendingKey || key.startsWith(localBase) || (activeProfile && key.startsWith(profileBase(activeProfile) + ':'))) {
+          render();
+          if (activeProfile && key?.startsWith(profileBase(activeProfile) + ':pending:')) schedule(800);
+        }
+      },
+      toggleLocal() { showLocal = !showLocal; render(); }
+    });
+  }
+
+  root.SpeedSlotLocal = Object.freeze({create, valid, nameLimit});
+})(globalThis);
+  </script>
+
+  <script id="speed-record-code">
+globalThis.SpeedRecordHistory = (() => {
+  const prefix = 'gbf_unf_speed_records_v1:';
+  const bindingKey = prefix + 'membership';
+  const importKey = prefix + 'firstProfile';
+  const ids = ['slot1', 'slot2', 'slot3'];
+  const elements = {fire: '火', water: '水', earth: '土', wind: '風', light: '光', dark: '闇'};
+  // Append announced starts in chronological order with an explicit JST offset.
+  const events = [
+    {round: 85, element: 'dark'},
+    {round: 86, element: 'wind', startsAt: '2027-02-07T19:00:00+09:00'}
+  ];
+  function eventAt(now) {
+    return events.findLast(event => !event.startsAt || Date.parse(event.startsAt) <= now);
+  }
+  const eventLabel = ({round, element}) => '第' + round + '回・' + elements[element] + '有利';
+  function snapshot(event, now, slots, hells, hourlyRates) {
+    const columns = Object.fromEntries(ids.map(id => {
+      const {name, intervalSec, hellTimesSec} = slots[id];
+      const levels = Object.fromEntries(hells.map(hell => {
+        const battle = hellTimesSec[hell.level];
+        const rates = Number.isInteger(battle) && battle > 0 ? hourlyRates(hell, battle, intervalSec) : null;
+        const values = rates && [rates.totalCycleSec, rates.honorPerHour, rates.clearsPerHour];
+        return [hell.level, [battle, ...(values?.every(Number.isFinite) ? values : [null, null, null])]];
+      }));
+      return [id, {name, intervalSec, levels}];
+    }));
+    const baseHonor = Object.fromEntries(hells.map(({level, pt}) => [level, pt]));
+    return {schemaVersion: 1, id: String(event.round), round: event.round, element: event.element,
+      recordedAt: now, baseHonor, slots: columns};
+  }
+
+  function create(render, scope = window) {
+    const key = profile => prefix + (profile ? 'profile:' + profile : 'local');
+    const empty = () => ({confirmed: {}, pending: {}, records: {}});
+    function read(name) {
+      try { return JSON.parse(scope.localStorage.getItem(name)); } catch { return null; }
+    }
+    const load = profile => read(key(profile)) || empty();
+    const write = (name, data) => scope.localStorage.setItem(name, JSON.stringify(data));
+    const lock = (name, fn) => scope.navigator.locks?.request(prefix + name, fn) ?? Promise.resolve().then(fn);
+    const operationId = () => Array.from(scope.crypto.getRandomValues(new Uint8Array(16)),
+      value => value.toString(16).padStart(2, '0')).join('');
+    let profile = read(bindingKey);
+    if (typeof profile !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(profile)) profile = null;
+    let client, session, stop, starting, draining, timer, epoch = 0, paused = false;
+    let confirmedOnline = false, cacheOnly = false, failed = false, notice = '';
+    let connectionUnavailable = false, connectionChecking = false;
+
+    function view(owner, data = load(owner)) {
+      if (!owner) return data.records;
+      const records = Object.fromEntries(Object.entries(data.confirmed).map(([id, entry]) => [id, entry.record]));
+      for (const [id, edit] of Object.entries(data.pending)) {
+        if (!edit.conflict) records[id] = edit.record;
+      }
+      return records;
+    }
+    function state() {
+      const data = load(profile);
+      const pending = Object.values(data.pending);
+      const localData = load(null);
+      const versions = owner => {
+        const state = owner ? data : localData;
+        const keys = new Set([...Object.keys(state.confirmed), ...Object.keys(state.pending), ...Object.keys(state.records)]);
+        return Object.fromEntries([...keys].map(id => [id, token(owner, id, state)]));
+      };
+      const cloudExpected = profile || client || connectionChecking || connectionUnavailable;
+      const unavailable = connectionUnavailable || failed || cacheOnly || scope.navigator.onLine === false;
+      const syncState = !cloudExpected ? 'local' : unavailable ? 'unavailable' : confirmedOnline ? 'confirmed' : 'checking';
+      return {profile, records: view(profile, data), local: view(null, localData), pending,
+        versions: versions(profile), localVersions: versions(null),
+        online: syncState === 'confirmed', failed, syncState, notice};
+    }
+    function refresh() { render(state()); }
+    // Include the latest server revision even while the user sees an optimistic edit.
+    function token(owner, id, data = load(owner)) {
+      return owner
+        ? JSON.stringify([data.confirmed[id]?.revision ?? 0, data.pending[id]?.id, !!data.pending[id]?.conflict])
+        : data.records[id]?.idToken ?? null;
+    }
+    async function change(owner, id, expected, record, shareable = false, resolve = false) {
+      try {
+        const saved = await lock('data', () => {
+          if (owner && owner !== profile) return false;
+          const data = load(owner);
+          if (token(owner, id, data) !== expected || (owner && data.pending[id]?.conflict && !resolve)) return false;
+          if (!owner) {
+            if (record) data.records[id] = {record, shareable, idToken: operationId()};
+            else delete data.records[id];
+          } else {
+            const previous = data.pending[id];
+            const revision = data.confirmed[id]?.revision ?? 0;
+            const idOp = operationId();
+            if (record === null && !data.confirmed[id]?.record && previous && !previous.attempted && !previous.predecessor) {
+              delete data.pending[id];
+            } else {
+              const predecessor = !previous?.conflict && (previous?.attempted ? previous.id : previous?.predecessor);
+              data.pending[id] = {roundId: id, id: idOp, base: revision, record, ...(predecessor ? {predecessor} : {})};
+            }
+          }
+          write(key(owner), data);
+          return true;
+        });
+        notice = saved ? (owner ? '' : record ? 'この端末に保存しました。' : 'この端末の記録を削除しました。')
+          : '記録が変わりました。最新の内容を確認してから操作してください。';
+        if (saved && owner) schedule(0);
+        refresh();
+        return saved;
+      } catch {
+        notice = '端末に保存できませんでした。ブラウザーの保存領域を確認してください。';
+        refresh();
+        return false;
+      }
+    }
+    function setConfirmed(data, id, latest) {
+      if (latest && latest.revision >= (data.confirmed[id]?.revision ?? 0)) data.confirmed[id] = latest;
+      if (latest && latest.operationId === data.pending[id]?.id) delete data.pending[id];
+    }
+    function schedule(delay = 2500) {
+      clearTimeout(timer);
+      if (!paused && client && scope.navigator.onLine !== false) {
+        timer = setTimeout(() => session ? drain() : start(), delay);
+      }
+    }
+    async function drain() {
+      if (!session || !confirmedOnline || draining || paused || scope.navigator.onLine === false) return;
+      const active = session;
+      const owner = active.profileId;
+      draining = active;
+      try {
+        for (const id of Object.keys(load(owner).pending)) {
+          if (session !== active) return;
+          const edit = await lock('data', () => {
+            const data = load(owner);
+            const newest = data.pending[id];
+            if (!newest || newest.conflict || session !== active) return;
+            newest.attempted = true;
+            write(key(owner), data);
+            return newest;
+          });
+          if (!edit || session !== active) continue;
+          const {latest, conflict} = await active.commit(id, edit);
+          await lock('data', () => {
+            const data = load(owner);
+            setConfirmed(data, id, latest);
+            if (data.pending[id]?.id === edit.id) {
+              if (conflict) data.pending[id].conflict = true;
+              else delete data.pending[id];
+            }
+            write(key(owner), data);
+          });
+          if (session === active) { notice = ''; failed = false; refresh(); }
+        }
+      } catch {
+        if (session === active) { failed = true; refresh(); schedule(); }
+      } finally {
+        if (draining === active) draining = undefined;
+        if (session === active && !failed && Object.values(load(owner).pending).some(edit => !edit.conflict)) schedule(0);
+      }
+    }
+    function reset() {
+      epoch++;
+      clearTimeout(timer);
+      stop?.();
+      stop = session = starting = draining = undefined;
+      confirmedOnline = cacheOnly = false;
+    }
+    function start() {
+      if (!client || paused || session || starting || scope.navigator.onLine === false) return;
+      const generation = epoch;
+      const member = client;
+      function retry() {
+        if (generation !== epoch) return;
+        reset();
+        failed = true;
+        refresh();
+        schedule();
+      }
+      starting = Promise.resolve().then(async () => {
+        try {
+          const identity = await member.getIdentity();
+          if (generation !== epoch) return;
+          if (!identity?.active) { retry(); return; }
+          const active = await member.openSpeedRecords(identity);
+          if (generation !== epoch || active.profileId !== identity.profileId) return;
+          const owner = active.profileId;
+          const unsubscribe = active.subscribe(remote => {
+            lock('data', () => {
+              if (generation !== epoch) return;
+              const data = load(owner);
+              for (const [id, latest] of Object.entries(remote)) setConfirmed(data, id, latest);
+              let claim = read(importKey);
+              if (!claim) {
+                claim = {owner, done: false};
+                // Reserve the destination before preparing any outbound records.
+                write(importKey, claim);
+              }
+              const firstSync = claim.owner === owner && !claim.done;
+              if (firstSync && active.founder) {
+                for (const [id, entry] of Object.entries(view(null))) {
+                  if (!entry.shareable || data.confirmed[id] || data.pending[id]) continue;
+                  data.pending[id] = {roundId: id, id: operationId(), base: 0, record: entry.record};
+                }
+              }
+              write(key(owner), data);
+              if (firstSync) write(importKey, {owner, done: true});
+              write(bindingKey, owner);
+              profile = owner;
+              confirmedOnline = true;
+              cacheOnly = false;
+              failed = false;
+              refresh();
+              schedule(0);
+            }).catch(retry);
+          }, retry, () => {
+            if (generation !== epoch || !confirmedOnline) return;
+            confirmedOnline = false;
+            cacheOnly = true;
+            refresh();
+          });
+          if (generation !== epoch) { unsubscribe(); return; }
+          stop = unsubscribe;
+          session = active;
+          // A validated new membership must never inherit the previous history view.
+          if (profile !== owner) {
+            profile = owner;
+            confirmedOnline = false;
+            notice = '';
+            refresh();
+          }
+        } catch { retry(); }
+        finally { if (generation === epoch) starting = undefined; }
+      });
+    }
+    return {state, change,
+      connect(member, unavailable = false, checking = false) {
+        if (member !== client) { reset(); client = member; failed = false; }
+        connectionUnavailable = unavailable;
+        connectionChecking = checking;
+        refresh();
+        start();
+      },
+      pause() { paused = true; reset(); },
+      resume() { paused = false; refresh(); if (session) schedule(0); else start(); },
+      storageChanged(name) {
+        if (!name || name.startsWith(prefix)) { refresh(); schedule(0); }
+      }
+    };
+  }
+  return {ids, eventAt, eventLabel, snapshot, create};
+})();
+  </script>
   <script>
 /**
  * Granblue Fantasy UNF (星の古戦場) Speed & Efficiency Calculator
@@ -1492,156 +2240,411 @@ const elements = {
   toast: document.getElementById('toast')
 };
 
-const LS_KEY_HELL_TIMES = 'gbf_unf_speed_calc_times';
-const LS_KEY_INTERVAL = 'gbf_unf_speed_calc_interval';
-const LS_KEY_PENDING = 'gbf_unf_speed_calc_sync_pending';
-
-// Invalid edits are visible only in this page. Persisted and synced times keep their last value.
 const invalidTimeDrafts = new Map();
 const validBattleTime = value => Number.isInteger(value) && value >= 1 && value <= 3599;
 const materialName = hell => hell.level === 250 ? 'マリシャスクランプ' : '肉';
+const slotTabs = [...document.querySelectorAll('[data-slot]')];
+const slotName = document.getElementById('slotName');
+const slotNameError = document.getElementById('slotNameError');
+const storageStatus = document.getElementById('slotStorageStatus');
+const storageSwitch = document.getElementById('slotStorageSwitch');
+const slotHeadings = new Map();
+const slotCells = new Map();
+let recordHasDetachedValues = false;
+let selectedSlot = 'slot1', slots, slotStorage, slotView, memberConnection;
 
-function loadSavedTimes() {
-  try {
-    const saved = localStorage.getItem(LS_KEY_HELL_TIMES);
-    if (saved !== null) {
-      const parsed = JSON.parse(saved);
-      for (const key in parsed) {
-        if (state.comparisonTimes[key] !== undefined) {
-          state.comparisonTimes[key] = parsed[key];
-        }
-      }
-    } else {
-      saveTimes();
-    }
-  } catch (e) {
-    console.error('Failed to load saved times', e);
-  }
-}
-
-function loadSavedInterval() {
-  try {
-    const saved = localStorage.getItem(LS_KEY_INTERVAL);
-    if (saved !== null) {
-      const val = Number(saved);
-      if (saved.trim() && Number.isFinite(val) && val >= 0 && val <= 15 && Math.round(val * 10) / 10 === val) {
-        state.intervalSec = val;
-        elements.inputInterval.value = val;
-        elements.intervalDisplay.textContent = val.toFixed(1);
-      }
-    }
-  } catch (e) {
-    console.error('Failed to load saved interval', e);
-  }
-}
-
-function saveTimes() {
-  try {
-    localStorage.setItem(LS_KEY_HELL_TIMES, JSON.stringify(state.comparisonTimes));
-  } catch (e) {
-    console.error('Failed to save times', e);
-  }
-}
-
-function saveInterval() {
-  try {
-    localStorage.setItem(LS_KEY_INTERVAL, state.intervalSec);
-  } catch (e) {
-    console.error('Failed to save interval', e);
-  }
-}
-
-// pendingIO: manages gbf_unf_speed_calc_sync_pending for createSpeedCalculatorSync.
-// member-sync.js never touches this key directly (section 5 responsibility separation).
-const pendingIO = {
-  load() {
-    try {
-      const raw = localStorage.getItem(LS_KEY_PENDING);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-      return parsed;
-    } catch { return {}; }
-  },
-  save(field, value) {
-    try {
-      const current = this.load();
-      current[field] = value;
-      localStorage.setItem(LS_KEY_PENDING, JSON.stringify(current));
-    } catch {}
-  },
-  remove(field) {
-    try {
-      const current = this.load();
-      delete current[field];
-      if (Object.keys(current).length === 0) {
-        localStorage.removeItem(LS_KEY_PENDING);
-      } else {
-        localStorage.setItem(LS_KEY_PENDING, JSON.stringify(current));
-      }
-    } catch {}
-  }
-};
-
-let speedCloudSync;
 window.addEventListener('member-sync-connection', event => {
-  if (!event.detail.ready) { speedCloudSync?.stop(); return; }
-  if (!speedCloudSync) speedCloudSync = MemberSync.createSpeedCalculatorSync(
-    event.detail.client,
-    () => ({hellTimesSec: {...state.comparisonTimes}, intervalSec: state.intervalSec}),
-    settings => {
-      // A remote change replaces a draft only for the same difficulty when not actively mid-edit.
-      const activeEl = document.activeElement;
-      const changedLevels = new Set();
-      for (const level of [90, 95, 100, 150, 200, 250]) {
-        if (settings.hellTimesSec[level] !== state.comparisonTimes[level]) {
-          changedLevels.add(level);
-          const isEditingThisLevel =
-            (level === state.selectedHell && (activeEl === elements.inputMinutes || activeEl === elements.inputSeconds)) ||
-            (activeEl?.classList?.contains('table-time-input') && Number(activeEl.dataset.hell) === level);
-          if (!isEditingThisLevel) {
-            invalidTimeDrafts.delete(level);
-          }
-        }
-      }
-      state.comparisonTimes = {...settings.hellTimesSec};
-      state.intervalSec = settings.intervalSec;
-      saveTimes();
-      saveInterval();
-      elements.inputInterval.value = state.intervalSec;
-      elements.intervalDisplay.textContent = state.intervalSec.toFixed(1);
-      if (invalidTimeDrafts.has(state.selectedHell)) {
-        updateCalculation();
-      } else if (changedLevels.has(state.selectedHell) || (activeEl !== elements.inputMinutes && activeEl !== elements.inputSeconds)) {
-        setTimeFromTotalSeconds(state.comparisonTimes[state.selectedHell]);
-      } else {
-        updateCalculation();
-      }
-      renderComparisonTable(changedLevels);
-    },
-    pendingIO
-  );
-  speedCloudSync.start();
+  memberConnection = event.detail.ready ? event.detail.client : undefined;
+  if (slotStorage) connectSlotSync();
 });
-window.addEventListener('pagehide', () => {
-  speedCloudSync?.flushPending();
-  speedCloudSync?.stop();
-});
-window.addEventListener('pageshow', event => { if (event.persisted) speedCloudSync?.start(); });
-// Replay persisted pending when the network is restored (section 14).
-window.addEventListener('online', () => speedCloudSync?.replayPending());
+window.addEventListener('pagehide', () => slotStorage?.pause());
+window.addEventListener('pageshow', event => { if (event.persisted) slotStorage?.resume(); });
+window.addEventListener('online', () => slotStorage?.resume());
+window.addEventListener('storage', event => slotStorage?.storageChanged(event.key));
 
-// Initialize
-document.addEventListener('DOMContentLoaded', () => {
-  loadSavedTimes();
-  loadSavedInterval();
-  
+function connectSlotSync() {
+  const supported = window.SpeedSlotConnection?.available(window.MemberSync, memberConnection) === true;
+  slotStorage.connect(supported ? memberConnection : undefined, !supported);
+}
+
+function buildSlotComparison() {
+  const head = document.getElementById('slotComparisonHead');
+  for (const {dataset: {slot: id}} of slotTabs) {
+    const heading = document.createElement('th');
+    heading.scope = 'col';
+    head.append(heading);
+    slotHeadings.set(id, heading);
+  }
+  const body = document.getElementById('slotComparisonBody');
+  for (const hell of Object.values(HELL_DATA)) {
+    const row = body.insertRow();
+    const heading = document.createElement('th');
+    heading.scope = 'row';
+    heading.textContent = hell.name;
+    row.append(heading);
+    slotCells.set(hell.level, slotTabs.map(() => row.insertCell()));
+  }
+}
+
+function renderSlotComparison() {
+  for (const {dataset: {slot: id}} of slotTabs) slotHeadings.get(id).textContent = slots[id].name;
+  for (const hell of Object.values(HELL_DATA)) {
+    const rates = slotTabs.map(({dataset: {slot: id}}) => {
+      const {hellTimesSec, intervalSec} = slots[id];
+      const battleSec = hellTimesSec[hell.level];
+      const valid = validBattleTime(battleSec) && (id !== selectedSlot || !invalidTimeDrafts.has(hell.level));
+      return valid ? hourlyRates(hell, battleSec, intervalSec).honorPerHour : null;
+    });
+    const fastest = Math.max(...rates.filter(rate => rate !== null));
+    slotCells.get(hell.level).forEach((cell, index) => {
+      const honorPerHour = rates[index];
+      cell.classList.toggle('slot-fastest', honorPerHour !== null && honorPerHour === fastest);
+      if (honorPerHour === null) {
+        cell.textContent = '—';
+        cell.removeAttribute('title');
+        return;
+      }
+      const {num, unit} = formatHonorJapanese(honorPerHour);
+      cell.textContent = num + unit;
+      cell.title = Math.round(honorPerHour).toLocaleString() + ' pt/h';
+    });
+  }
+}
+
+function showSlot(force = false) {
+  const slot = slots[selectedSlot];
+  const active = document.activeElement;
+  slotTabs.forEach(tab => {
+    const selected = tab.dataset.slot === selectedSlot;
+    tab.textContent = slots[tab.dataset.slot].name;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  });
+  document.getElementById('slotPanel').setAttribute('aria-labelledby', 'tab-' + selectedSlot);
+  if (force || active !== slotName) {
+    slotName.value = slot.name;
+    showNameValidation(true);
+  }
+
+  const changedLevels = new Set();
+  for (const {level} of Object.values(HELL_DATA)) {
+    if (slot.hellTimesSec[level] === state.comparisonTimes[level]) continue;
+    changedLevels.add(level);
+    const editing = (level === state.selectedHell && (active === elements.inputMinutes || active === elements.inputSeconds))
+      || (active?.classList.contains('table-time-input') && Number(active.dataset.hell) === level);
+    if (!editing) invalidTimeDrafts.delete(level);
+  }
+  state.comparisonTimes = {...slot.hellTimesSec};
+  state.intervalSec = slot.intervalSec;
+  elements.inputInterval.value = state.intervalSec;
+  elements.intervalDisplay.textContent = state.intervalSec.toFixed(1);
+  if (force || (changedLevels.has(state.selectedHell) && !invalidTimeDrafts.has(state.selectedHell))) {
+    setTimeFromTotalSeconds(state.comparisonTimes[state.selectedHell]);
+  } else {
+    updateCalculation();
+  }
+  if (force || changedLevels.size) renderComparisonTable(force || changedLevels);
+}
+
+function receiveSlots(settings, status) {
+  recordHasDetachedValues = status.legacyPending && !status.view;
+  const changedView = !slots || slotView !== status.view;
+  slots = settings;
+  slotView = status.view;
+  if (changedView) invalidTimeDrafts.clear();
+  showSlot(changedView);
+  document.querySelector('[data-member-sync] [data-sync="status"]').hidden = status.unavailable;
+  document.getElementById('slotSyncUnavailable').hidden = !status.unavailable;
+  const messages = [];
+  if (status.storageFailed) messages.push('ブラウザーに設定を保存できません。');
+  if (status.unavailable) messages.push('周回設定を同期できません。入力した値は端末内に保持します。');
+  else if (status.syncWaiting) messages.push('周回設定の同期を確認しています。');
+  if (status.legacyPending) messages.push('送信先を確認できない旧版の値を端末内に保持しています。端末内の設定で確認できます。');
+  if (status.showLocal) messages.push('この端末だけの設定を表示しています。');
+  const label = field => field === 'intervalSec' ? '硬直時間' : field === 'name' ? '設定名' : field.slice(13) + 'HELL';
+  const format = (field, value) => label(field) + ' ' + value + (field === 'name' ? '' : '秒');
+  if (status.legacyPending && !status.view) {
+    for (const [field, value] of Object.entries(status.imported)) messages.push('設定1・移行時の値：' + format(field, value) + '。');
+    for (const [field, value] of Object.entries(status.legacy)) messages.push('旧版の保留値：' + format(field, value) + '。');
+    messages.push('反映する場合は、同期先の設定枠を確認して手入力してください。');
+  }
+  for (const {slot, field, value} of status.conflicts) {
+    messages.push('同期先で更新がありました。' + slot.replace('slot', '枠') + '（' + slots[slot].name
+      + '）の未送信値：' + format(field, value) + '。反映するには同期先を確認して再入力してください。');
+  }
+  storageStatus.textContent = messages.join(' ');
+  storageStatus.hidden = !messages.length;
+  storageSwitch.hidden = !status.canShowLocal;
+  storageSwitch.textContent = status.showLocal ? '同期する設定を表示' : '端末内の設定を表示';
+}
+
+function selectSlot(id) {
+  if (id === selectedSlot) return;
+  selectedSlot = id;
+  invalidTimeDrafts.clear();
+  showSlot(true);
+}
+
+function showNameValidation(valid) {
+  slotName.setAttribute('aria-invalid', String(!valid));
+  slotNameError.hidden = valid;
+  if (!valid) slotNameError.textContent = '設定名は1〜' + SpeedSlotLocal.nameLimit + '文字で入力してください。';
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  buildSlotComparison();
+  const defaults = Object.fromEntries(slotTabs.map((tab, index) => [tab.dataset.slot, {
+    name: '設定' + (index + 1), intervalSec: 3,
+    hellTimesSec: Object.fromEntries(Object.values(HELL_DATA).map(hell => [hell.level, hell.defaultSec]))
+  }]));
+  slotStorage = SpeedSlotLocal.create(defaults, receiveSlots);
+  await slotStorage.initializeLocal();
   setupEventListeners();
-  setTimeFromTotalSeconds(state.comparisonTimes[state.selectedHell]);
+  connectSlotSync();
+});
+
+
+// History keeps its own local storage and connection lifecycle.
+document.addEventListener('DOMContentLoaded', () => {
+  const {ids, eventAt, eventLabel, snapshot, create} = SpeedRecordHistory;
+  const byId = id => document.getElementById(id);
+  const list = byId('speedRecordList');
+  const dialog = byId('speedRecordDialog');
+  const save = byId('saveSpeedRecord');
+  const status = byId('speedRecordStatus');
+  const scopeButton = byId('switchSpeedRecordScope');
+  const dateFormat = new Intl.DateTimeFormat('ja-JP', {timeZone: 'Asia/Tokyo', dateStyle: 'medium', timeStyle: 'short'});
+  const hells = Object.values(HELL_DATA);
+  let data, localView = false, confirm, fingerprint;
+  const owner = () => localView ? null : data.profile;
+  const element = (tag, text, className) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+  const button = (label, action) => {
+    const node = element('button', label, 'slot-tab');
+    node.type = 'button';
+    node.addEventListener('click', action);
+    return node;
+  };
+
+  function table(record) {
+    const node = element('table', undefined, 'comparison-table slot-comparison speed-record-table');
+    node.setAttribute('aria-label', eventLabel(record) + 'の周回効率');
+    const labels = node.createTHead().insertRow();
+    const difficulty = element('th', '難易度');
+    difficulty.scope = 'col';
+    labels.append(difficulty);
+    for (const id of ids) {
+      const slot = record.slots[id];
+      const th = element('th', slot.name);
+      th.scope = 'col';
+      th.append(element('small', '硬直 ' + slot.intervalSec.toFixed(1) + '秒'));
+      labels.append(th);
+    }
+    const body = node.createTBody();
+    for (const {level, name} of hells) {
+      const row = body.insertRow();
+      const heading = element('th', name);
+      heading.scope = 'row';
+      row.append(heading);
+      const values = ids.map(id => record.slots[id].levels[level]);
+      const best = Math.max(...values.map(value => value[2]).filter(Number.isFinite));
+      for (const [battle, , honor, clears] of values) {
+        const cell = row.insertCell();
+        const valid = Number.isFinite(honor);
+        const display = valid ? formatHonorJapanese(honor) : null;
+        cell.classList.toggle('slot-fastest', valid && honor === best);
+        cell.append(element('span', valid ? display.num + display.unit + '/h' : '—'),
+          element('span', valid ? Math.floor(battle / 60) + '分' + (battle % 60) + '秒' : '—', 'record-time'),
+          element('span', valid ? clears.toFixed(1) + '周/h' : '—', 'record-clears'));
+      }
+    }
+    return node;
+  }
+
+  function ask(message, label, action) {
+    confirm = action;
+    byId('speedRecordQuestion').textContent = message;
+    byId('speedRecordConfirmValue').textContent = label;
+    dialog.returnValue = '';
+    dialog.showModal();
+  }
+  dialog.addEventListener('close', () => {
+    const action = confirm;
+    confirm = undefined;
+    if (dialog.returnValue === 'confirm') action?.();
+  });
+
+  function entry(record, round, location, open, expected) {
+    const wrapper = element('article', undefined, 'speed-record-entry');
+    const header = element('div', undefined, 'speed-record-header');
+    const detail = element('details');
+    detail.dataset.historyKey = round;
+    detail.open = open;
+    const summary = element('summary', eventLabel(record));
+    const time = element('time', dateFormat.format(record.recordedAt) + ' JST');
+    time.dateTime = new Date(record.recordedAt).toISOString();
+    summary.append(time);
+    detail.append(summary);
+    detail.addEventListener('toggle', () => {
+      if (detail.open && !detail.querySelector('table')) detail.append(table(record));
+    });
+    if (open) detail.append(table(record));
+    const remove = button('削除', () => {
+      ask(eventLabel(record) + 'の記録を削除しますか？', '削除する', () => {
+        if (owner() === location) history.change(location, round, expected, null);
+      });
+    });
+    remove.setAttribute('aria-label', eventLabel(record) + 'の記録を削除');
+    header.append(detail, remove);
+    wrapper.append(header);
+    return wrapper;
+  }
+
+  function render(next) {
+    data = next;
+    const location = owner();
+    const records = location ? next.records : next.local;
+    const conflicts = location ? next.pending.filter(edit => edit.conflict) : [];
+    const queued = location && next.pending.some(edit => !edit.conflict);
+    const notices = [];
+    const syncState = localView ? 'local' : next.syncState;
+    if (!location) notices.push('この端末の記録');
+    if (queued) notices.push(syncState === 'unavailable'
+      ? '端末に保存済みです。通信復帰後に同期します。' : '同期を待っている記録があります。');
+    if (syncState === 'unavailable') notices.push('クラウドの記録履歴を確認できません。');
+    if (syncState === 'checking') notices.push('記録履歴を確認しています。');
+    if (syncState === 'confirmed' && !queued) notices.push('クラウド同期済み');
+    if (conflicts.length) notices.push('別端末で更新されたため、保留した内容があります。');
+    status.textContent = [next.notice, ...notices].filter(Boolean).join(' ');
+    byId('speedRecordScope').hidden = !next.profile || (!Object.keys(next.local).length && !localView);
+    scopeButton.textContent = localView ? '同期する履歴を表示' : 'この端末の履歴を表示';
+    const versions = location ? data.versions : data.localVersions;
+    const signature = JSON.stringify([location, records, conflicts, versions, syncState]);
+    if (signature === fingerprint) return;
+    fingerprint = signature;
+    const expanded = new Set([...list.querySelectorAll('details[open]')].map(detail => detail.dataset.historyKey));
+    list.replaceChildren();
+    for (const round of Object.keys(records).sort((a, b) => Number(b) - Number(a))) {
+      const record = location ? records[round] : records[round].record;
+      if (record) list.append(entry(record, round, location, expanded.has(round), versions[round]));
+    }
+    if (!list.childElementCount && (syncState === 'local' || (syncState === 'confirmed' && !queued))) {
+      list.append(element('p', '記録はまだありません。', 'section-desc'));
+    }
+    for (const edit of conflicts) {
+      const box = element('details', undefined, 'speed-record-entry');
+      box.dataset.historyKey = 'draft-' + edit.roundId;
+      box.open = expanded.has(box.dataset.historyKey);
+      box.append(element('summary', '第' + edit.roundId + '回の保留内容'));
+      if (edit.record) box.append(table(edit.record));
+      else box.append(element('p', 'この開催回の記録を削除する操作です。'));
+      box.append(button('最新記録を確認して反映', () => {
+        const expected = versions[edit.roundId];
+        ask('第' + edit.roundId + '回の最新記録に保留内容を反映しますか？',
+          edit.record ? '上書き保存' : '削除する', () => {
+            if (owner() === location) history.change(location, edit.roundId, expected, edit.record, false, true);
+          });
+      }));
+      list.append(box);
+    }
+  }
+
+  const history = create(render);
+  function refreshTarget() {
+    const text = '現在の記録対象：' + eventLabel(eventAt(Date.now()));
+    const target = byId('speedRecordTarget');
+    if (target.textContent !== text) target.textContent = text;
+  }
+  const pairingPanel = document.querySelector('[data-member-sync-status-only]');
+  const pairingStatus = pairingPanel.querySelector('[data-sync="status"]');
+  function connect() {
+    const client = typeof memberConnection?.openSpeedRecords === 'function' ? memberConnection : undefined;
+    const status = pairingStatus.textContent;
+    const checking = pairingPanel.getAttribute('aria-busy') === 'true' || status === '確認中';
+    const missingClient = !client && !checking && pairingPanel.hasAttribute('aria-busy') && !!data?.profile;
+    history.connect(client, !window.MemberSync || (!!memberConnection && !client) || status === 'エラー' || missingClient, checking);
+  }
+  // Pairing can report an error without changing the connection event's ready flag.
+  const pairingObserver = new MutationObserver(connect);
+  pairingObserver.observe(pairingStatus, {childList: true});
+  pairingObserver.observe(pairingPanel, {attributes: true, attributeFilter: ['aria-busy']});
+  scopeButton.addEventListener('click', () => { localView = !localView; render(history.state()); });
+  save.addEventListener('click', () => {
+    if (!slots) return;
+    // A separate local view, including unaddressed v1 settings, stays on this device.
+    if (data.profile && slotView !== data.profile) { localView = true; render(history.state()); }
+    const location = owner();
+    const event = eventAt(Date.now());
+    const id = String(event.round);
+    if (location && data.pending.some(edit => edit.roundId === id && edit.conflict)) {
+      status.textContent = 'この開催回に保留内容があります。履歴を確認してください。';
+      return;
+    }
+    const expected = location ? (data.versions[id] ?? '[0,null,false]') : (data.localVersions[id] ?? null);
+    const store = () => {
+      const now = Date.now();
+      if (eventAt(now).round !== event.round || location !== owner() || (location && slotView !== location)) {
+        refreshTarget();
+        status.textContent = '記録対象が変わりました。現在の対象を確認してから記録してください。';
+        return;
+      }
+      history.change(location, id, expected, snapshot(event, now, slots, hells, hourlyRates),
+        !data.profile && !slotView && !recordHasDetachedValues);
+    };
+    const records = location ? data.records : data.local;
+    if (records[id]) ask(eventLabel(event) + 'の記録は既に保存されています。現在の3設定の内容で上書きしますか？',
+      '上書き保存', store);
+    else store();
+  });
+  window.addEventListener('member-sync-connection', connect);
+  window.addEventListener('storage', event => history.storageChanged(event.key));
+  window.addEventListener('offline', () => render(history.state()));
+  window.addEventListener('online', () => history.resume());
+  window.addEventListener('pagehide', () => history.pause());
+  window.addEventListener('pageshow', () => { history.resume(); refreshTarget(); });
+  setInterval(refreshTarget, 1000);
+  refreshTarget();
+  connect();
+  save.disabled = false;
 });
 
 // Setup Events
 function setupEventListeners() {
+  slotTabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => selectSlot(tab.dataset.slot));
+    tab.addEventListener('keydown', event => {
+      let next;
+      if (event.key === 'ArrowRight') next = (index + 1) % slotTabs.length;
+      else if (event.key === 'ArrowLeft') next = (index + slotTabs.length - 1) % slotTabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = slotTabs.length - 1;
+      else return;
+      event.preventDefault();
+      slotTabs[next].focus();
+      selectSlot(slotTabs[next].dataset.slot);
+    });
+  });
+  const saveName = () => {
+    const name = slotName.value.trim();
+    const valid = SpeedSlotLocal.valid('name', name);
+    showNameValidation(valid);
+    if (valid) slotStorage.change(selectedSlot, 'name', name);
+  };
+  slotName.addEventListener('input', event => { if (!event.isComposing) saveName(); });
+  slotName.addEventListener('compositionend', saveName);
+  slotName.addEventListener('blur', () => {
+    slotName.value = slots[selectedSlot].name;
+    showNameValidation(true);
+  });
+  slotName.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) slotName.blur();
+  });
+  storageSwitch.addEventListener('click', () => slotStorage.toggleLocal());
+
   // HELL Card Selection
   elements.hellCards.forEach(card => {
     card.addEventListener('click', () => {
@@ -1656,12 +2659,11 @@ function setupEventListeners() {
 
   // Interval Slider
   elements.inputInterval.addEventListener('input', (e) => {
-    const before = state.intervalSec;
-    state.intervalSec = parseFloat(e.target.value) || 0;
+    const value = e.target.valueAsNumber;
+    if (!SpeedSlotLocal.valid('intervalSec', value)) return;
+    state.intervalSec = value;
     elements.intervalDisplay.textContent = state.intervalSec.toFixed(1);
-    saveInterval();
-    if (state.intervalSec !== before) speedCloudSync?.change('intervalSec', state.intervalSec);
-    updateCalculation();
+    slotStorage.change(selectedSlot, 'intervalSec', value);
   });
 
   // Time Preset Chips
@@ -1706,10 +2708,8 @@ function parseTimePart(input) {
 
 function commitBattleTime(level, seconds) {
   invalidTimeDrafts.delete(level);
-  if (state.comparisonTimes[level] === seconds) return;
   state.comparisonTimes[level] = seconds;
-  saveTimes();
-  speedCloudSync?.change('hellTimesSec.' + level, seconds);
+  slotStorage.change(selectedSlot, 'hellTimesSec.' + level, seconds);
 }
 
 function handleTimeInput() {
@@ -1751,8 +2751,8 @@ function formatHonorJapanese(honor) {
   }
 }
 
-function hourlyRates(hell, battleSec) {
-  const totalCycleSec = battleSec + state.intervalSec;
+function hourlyRates(hell, battleSec, intervalSec = state.intervalSec) {
+  const totalCycleSec = battleSec + intervalSec;
   const clearsPerHour = 3600 / totalCycleSec;
   return {totalCycleSec, clearsPerHour, honorPerHour: clearsPerHour * hell.pt,
     meatPerHour: clearsPerHour * hell.meat, apPerHour: clearsPerHour * hell.ap};
@@ -1931,6 +2931,7 @@ function createComparisonRow(hell) {
 }
 
 function renderComparisonTable(forceInputValues = false) {
+  renderSlotComparison();
   const hellLevels = [90, 95, 100, 150, 200, 250];
   const tbody = elements.comparisonTableBody;
 
@@ -2055,6 +3056,7 @@ function showToast(msg) {
 }
   </script>
   <script src="../firebase-config.js"></script>
-  <script src="../member-sync.js?v=member-sync-ui2"></script>
+  <script src="../member-sync.js?v=speed-records-2"></script>
+  <script src="speed-slots.js?v=2"></script>
 </body>
 </html>
