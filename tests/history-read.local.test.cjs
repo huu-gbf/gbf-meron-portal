@@ -12,30 +12,38 @@ const PENDING = 'gbf_portal_history_seen_sync_pending_v1';
 const JOURNAL = 'gbf_portal_history_seen_sync_state_v1';
 const RECORD = 'gbf_portal_history_seen_sync_record_v1:';
 
-test('the one-setting release adds its own unread ID and keeps the previous release read', async () => {
+test('the consolidated entry has its own unread ID and preserves saved IDs', async () => {
   const dom = new JSDOM(html, {url:'http://localhost/',runScripts:'outside-only'});
   const {window} = dom;
   try {
     await new Promise(resolve => window.document.addEventListener('DOMContentLoaded', resolve, {once:true}));
-    const prior = '2026/12/11|古戦場 周回効率・時速計算ツールを大幅改善';
-    window.localStorage.setItem(V2,JSON.stringify([prior]));
+    const removed = [
+      '2026/12/11|古戦場 周回効率・時速計算ツールの操作性を改善',
+      '2026/12/11|古戦場 周回効率・時速計算ツールを大幅改善'
+    ];
+    const prior = '2026/12/06|古戦場日程更新・土日祝の色分け';
+    const alreadySeen = [...removed,prior];
+    window.localStorage.setItem(V2,JSON.stringify(alreadySeen));
     window.eval(source);
     const entries = window.document.querySelectorAll('#historyTimeline > div');
-    const date = entries[0].querySelector('span.font-mono').textContent.trim();
-    const id = date + '|古戦場 周回効率・時速計算ツールの操作性を改善';
+    const ids = [...entries].map(entry => entry.querySelector('span.font-mono').textContent.trim()+'|'
+      +entry.querySelector('strong').textContent.trim());
+    const id = '2026/12/11|古戦場 周回効率・時速計算ツールに記録機能を追加';
     const badge = window.document.getElementById('historyNewBadge');
-    assert.match(date,/^\d{4}\/\d{2}\/\d{2}$/);
     assert.equal(window.getLatestHistoryId(),id);
-    assert.match(entries[0].querySelector('p').textContent,/周回設定を1つに統一/);
-    assert.equal(entries[1].querySelector('span.font-mono').textContent.trim()+'|'
-      +entries[1].querySelector('strong').textContent.trim(),prior);
+    assert.equal(ids[0],id);
+    assert.equal(ids[1],prior);
+    assert.deepEqual(ids.filter(value=>value.startsWith('2026/12/11|')),[id]);
+    assert.match(entries[0].textContent,/機能改善/);
+    assert.equal(entries[0].querySelector('p').textContent.trim(),
+      '古戦場ごとの周回効率をまとめて記録し、過去の討伐時間・貢献度時速・周回数を確認できるようになりました。');
     window.updateHistoryNewBadge();
     assert.equal(badge.classList.contains('hidden'),false);
     const pending = JSON.parse(window.localStorage.getItem(PENDING) || '[]');
     assert(!pending.includes(id));
     window.markHistorySeen();
     assert.equal(badge.classList.contains('hidden'),true);
-    assert.deepEqual(Array.from(window.historyReadLocalState.snapshot().seenIds).sort(),[id,prior].sort());
+    assert.deepEqual(Array.from(window.historyReadLocalState.snapshot().seenIds).sort(),[id,...alreadySeen].sort());
     assert.deepEqual(JSON.parse(window.localStorage.getItem(PENDING)).sort(),[...pending,id].sort());
   } finally { window.close(); }
 });
